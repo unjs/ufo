@@ -1,5 +1,25 @@
 import { describe, expect, test } from "vitest";
-import { filterQuery, getQuery, withQuery } from "../src";
+import {
+  filterQuery,
+  getQuery,
+  parseQuery,
+  stringifyQuery,
+  withQuery,
+} from "../src";
+
+describe("parseQuery", () => {
+  test("round-trips an empty key with a nonempty value", () => {
+    const query = { "": "hello world", key: "value" };
+    expect(parseQuery(stringifyQuery(query))).toEqual(query);
+  });
+
+  test("collects repeated empty keys and ignores empty segments", () => {
+    expect(parseQuery("?&&=one&&=two&regular=a=b")).toEqual({
+      "": ["one", "two"],
+      regular: "a=b",
+    });
+  });
+});
 
 describe("withQuery", () => {
   const tests = [
