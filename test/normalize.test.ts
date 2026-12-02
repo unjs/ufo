@@ -30,6 +30,8 @@ describe("normalizeURL", () => {
     "/http:/": "/http:/",
     "http://[2001:db8:85a3:8d3:1319:8a2e:370:7348]/":
       "http://[2001:db8:85a3:8d3:1319:8a2e:370:7348]/",
+    "http://münich:3000/path": "http://xn--mnich-kva:3000/path",
+    "http://例え.テスト:8080/path": "http://xn--r8jz45g.xn--zckzah:8080/path",
     "http://localhost/?redirect=http:%2F%2Fgoogle.com?q=test":
       "http://localhost/?redirect=http:%2F%2Fgoogle.com?q=test",
     "http://localhost/?email=some+v1@email.com":
@@ -62,6 +64,8 @@ describe("normalizeURL", () => {
     "http://userid:password@example.com/",
     "http://142.42.1.1/",
     "http://142.42.1.1:8080/",
+    "http://[2001:db8:85a3:8d3:1319:8a2e:370:7348]/",
+    "http://[2001:db8:85a3:8d3:1319:8a2e:370:7348]:8080/",
     "http://➡.ws/䨹",
     "http://⌘.ws",
     "http://⌘.ws/",

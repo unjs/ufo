@@ -172,5 +172,11 @@ export function decodeQueryValue(text: string): string {
  * @group encoding_utils
  */
 export function encodeHost(name = "") {
-  return toASCII(name);
+  // Keep the port out of punycode encoding: encoding "münich:3000" as one
+  // label mangles the port into the last label (xn--mnich:3000-9db).
+  const portMatch = name.match(/:(\d+)$/);
+  if (!portMatch) {
+    return toASCII(name);
+  }
+  return toASCII(name.slice(0, -portMatch[0].length)) + portMatch[0];
 }
