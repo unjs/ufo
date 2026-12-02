@@ -140,6 +140,18 @@ describe("parseURL", () => {
       },
     },
     {
+      input: "data:image/svg+xml,<svg>\n<text>hello</text></svg>",
+      out: {
+        protocol: "data:",
+        auth: "",
+        host: "",
+        href: "data:image/svg+xml,<svg>\n<text>hello</text></svg>",
+        pathname: "image/svg+xml,<svg>\n<text>hello</text></svg>",
+        search: "",
+        hash: "",
+      },
+    },
+    {
       input: "blob:https://video_url",
       out: {
         protocol: "blob:",
