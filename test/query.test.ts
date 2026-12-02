@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { filterQuery, getQuery, withQuery } from "../src";
+import { filterQuery, getQuery, parseQuery, withQuery } from "../src";
 
 describe("withQuery", () => {
   const tests = [
@@ -108,4 +108,29 @@ describe("getQuery", () => {
       expect(getQuery(t)).toMatchObject(tests[t]);
     });
   }
+});
+
+describe("parseQuery", () => {
+  test("keeps values with line terminators", () => {
+    expect(parseQuery("text=first second")).toEqual({
+      text: "first second",
+    });
+    expect(parseQuery("text=first second")).toEqual({
+      text: "first second",
+    });
+    expect(parseQuery("text=first\nsecond")).toEqual({
+      text: "first\nsecond",
+    });
+    expect(parseQuery("text=first\rsecond")).toEqual({
+      text: "first\rsecond",
+    });
+    expect(parseQuery("text=first\r\nsecond")).toEqual({
+      text: "first\r\nsecond",
+    });
+  });
+
+  test("keeps line terminators with repeated keys and equals signs", () => {
+    expect(parseQuery("a=1\n2&a=3\n4")).toEqual({ a: ["1\n2", "3\n4"] });
+    expect(parseQuery("text=a=b\nc")).toEqual({ text: "a=b\nc" });
+  });
 });
