@@ -122,6 +122,20 @@ describe("stringifyParsedURL", () => {
       input: { protocol: "https:", host: "google.com" },
       out: "https://google.com",
     },
+    {
+      input: { protocol: "file:", pathname: "C:/home/user" },
+      out: "file:///C:/home/user",
+    },
+    {
+      input: {
+        protocol: "file:",
+        host: "localhost",
+        pathname: "c:/home/user",
+        search: "?a=1",
+        hash: "#b",
+      },
+      out: "file://localhost/c:/home/user?a=1#b",
+    },
   ];
 
   for (const t of tests) {
@@ -339,6 +353,14 @@ describe("withoutFragment", () => {
     {
       input: "/foo?bar#baz",
       out: "/foo?bar",
+    },
+    {
+      input: "FILE:///C:/home/user#bar",
+      out: "file:///C:/home/user",
+    },
+    {
+      input: "FiLe://localhost/c:/home/user?a=1#b",
+      out: "file://localhost/c:/home/user?a=1",
     },
   ];
 

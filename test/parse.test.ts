@@ -82,6 +82,28 @@ describe("parseURL", () => {
       },
     },
     {
+      input: "FILE:///home/user?x=/C:/y",
+      out: {
+        auth: "",
+        hash: "",
+        host: "",
+        pathname: "/home/user",
+        protocol: "file:",
+        search: "?x=/C:/y",
+      },
+    },
+    {
+      input: "FILE:///a/b:c",
+      out: {
+        auth: "",
+        hash: "",
+        host: "",
+        pathname: "/a/b:c",
+        protocol: "file:",
+        search: "",
+      },
+    },
+    {
       input: "https://test.com/t:est",
       out: {
         auth: "",
