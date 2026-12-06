@@ -60,6 +60,28 @@ describe("parseURL", () => {
       },
     },
     {
+      input: "FILE:///C:/home/user",
+      out: {
+        auth: "",
+        hash: "",
+        host: "",
+        pathname: "C:/home/user",
+        protocol: "file:",
+        search: "",
+      },
+    },
+    {
+      input: "FiLe://localhost/c:/home/user?a=1#b",
+      out: {
+        auth: "",
+        hash: "#b",
+        host: "localhost",
+        pathname: "c:/home/user",
+        protocol: "file:",
+        search: "?a=1",
+      },
+    },
+    {
       input: "https://test.com/t:est",
       out: {
         auth: "",
