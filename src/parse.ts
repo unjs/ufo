@@ -78,7 +78,7 @@ export function parseURL(input = "", defaultProto?: string): ParsedURL {
   let [, host = "", path = ""] = hostAndPath.match(/([^#/?]*)(.*)?/) || [];
 
   if (protocol.toLowerCase() === "file:") {
-    path = path.replace(/^\/(?=[A-Za-z]:)/, "");
+    path = path.replace(/^\/(?=[A-Za-z]:(?:[/?#]|$))/, "");
   }
 
   const { pathname, search, hash } = parsePath(path);
@@ -182,7 +182,8 @@ export function parseHost(input = ""): ParsedHost {
 export function stringifyParsedURL(parsed: Partial<ParsedURL>): string {
   const pathname = parsed.pathname || "";
   const normalizedPathname =
-    parsed.protocol?.toLowerCase() === "file:" && /^[A-Za-z]:/.test(pathname)
+    parsed.protocol?.toLowerCase() === "file:" &&
+    /^[A-Za-z]:(?:[/?#]|$)/.test(pathname)
       ? "/" + pathname
       : pathname;
   const search = parsed.search

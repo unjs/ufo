@@ -362,6 +362,14 @@ describe("withoutFragment", () => {
       input: "FiLe://localhost/c:/home/user?a=1#b",
       out: "file://localhost/c:/home/user?a=1",
     },
+    {
+      input: "FILE:///a:notes#bar",
+      out: "file:///a:notes",
+    },
+    {
+      input: "FILE:///C:?x=1#bar",
+      out: "file:///C:?x=1",
+    },
   ];
 
   for (const t of tests) {

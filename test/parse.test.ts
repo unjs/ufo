@@ -104,6 +104,28 @@ describe("parseURL", () => {
       },
     },
     {
+      input: "FILE:///a:notes",
+      out: {
+        auth: "",
+        hash: "",
+        host: "",
+        pathname: "/a:notes",
+        protocol: "file:",
+        search: "",
+      },
+    },
+    {
+      input: "FILE:///C:?x=1",
+      out: {
+        auth: "",
+        hash: "",
+        host: "",
+        pathname: "C:",
+        protocol: "file:",
+        search: "?x=1",
+      },
+    },
+    {
       input: "https://test.com/t:est",
       out: {
         auth: "",
