@@ -109,8 +109,12 @@ export class $URL implements URL {
       (this.protocol ? this.protocol + "//" : "") +
       (auth ? auth + "@" : "") +
       encodeHost(this.host);
+    const drivePrefix =
+      this.protocol === "file:" && /^[A-Za-z]:(?:[/?#]|$)/.test(this.pathname)
+        ? "/"
+        : "";
     return this.hasProtocol && this.isAbsolute
-      ? originWithAuth + this.fullpath
+      ? originWithAuth + drivePrefix + this.fullpath
       : this.fullpath;
   }
 

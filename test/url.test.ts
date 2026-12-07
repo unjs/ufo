@@ -51,6 +51,14 @@ describe("$URL", () => {
     expect(() => url.append(url)).toThrow("Cannot append a URL with protocol");
   });
 
+  test("preserves separator for file drive-letter URLs in href", () => {
+    expect(new $URL("FILE:///C:/home/user").href).toBe("file:///C:/home/user");
+    expect(new $URL("FiLe://localhost/C:/foo?a=1#b").href).toBe(
+      "file://localhost/C:/foo?a=1#b",
+    );
+    expect(new $URL("FILE:///a:notes").href).toBe("file:///a:notes");
+  });
+
   describe("constructor errors", () => {
     const tests = [
       {
