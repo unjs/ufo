@@ -111,7 +111,7 @@ export function parseURL(input = "", defaultProto?: string): ParsedURL {
  */
 export function parsePath(input = ""): ParsedPath {
   const [pathname = "", search = "", hash = ""] = (
-    input.match(/([^#?]*)(\?[^#]*)?(#.*)?/) || []
+    input.match(/([^#?]*)(\?[^#]*)?(#.*)?/s) || []
   ).splice(1);
 
   return {
