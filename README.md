@@ -292,7 +292,7 @@ hasTrailingSlash("/foo/?query=true", true); // true
 
 ### `isEmptyURL(url)`
 
-Checks if the input URL is empty or `/`.
+Checks if the input URL is empty, `/`, `?`, or `#`.
 
 ### `isEqual(a, b, options)`
 
@@ -317,7 +317,7 @@ isEqual("/foo bar", "/foo%20bar", { encoding: true }); // false
 
 ### `isNonEmptyURL(url)`
 
-Checks if the input URL is neither empty nor `/`.
+Checks if the input URL is neither empty, `/`, `?`, nor `#`.
 
 ### `isRelative(inputString)`
 
@@ -416,6 +416,18 @@ If input already starts with base, it will not be added again.
 withBase("/foo/bar", "/foo"); // "/foo/bar"
 
 withBase("/foo/bar", "/baz"); // "/baz/foo/bar"
+```
+
+### `hasFragment(input)`
+
+Checks if the URL has a non-empty fragment (hash).
+
+**Example:**
+
+```js
+hasFragment("/foo#bar"); // true
+hasFragment("/foo#"); // false
+hasFragment("/foo"); // false
 ```
 
 ### `withFragment(input, hash)`
