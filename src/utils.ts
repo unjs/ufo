@@ -85,20 +85,18 @@ export function hasProtocol(
 }
 
 /**
- * Checks if the input protocol is any of the dangerous `blob:`, `data:`, `javascript`: or `vbscript:` protocols.
+ * Checks a protocol name with its trailing colon, such as `data:`.
+ * For a URL, pass the `protocol` returned by `parseURL`.
  *
  * @example
  *
  * ```js
- * isScriptProtocol("javascript:alert(1)"); // true
- *
- * isScriptProtocol("data:text/html,hello"); // true
- *
- * isScriptProtocol("blob:hello"); // true
- *
- * isScriptProtocol("vbscript:alert(1)"); // true
- *
- * isScriptProtocol("https://example.com"); // false
+ * isScriptProtocol("data:"); // true
+ * isScriptProtocol("blob:"); // true
+ * isScriptProtocol("javascript:"); // true
+ * isScriptProtocol("vbscript:"); // true
+ * isScriptProtocol(parseURL("data:text/plain,hello").protocol); // true
+ * isScriptProtocol(parseURL("https://example.com").protocol); // false
  * ```
  *
  * @group utils
