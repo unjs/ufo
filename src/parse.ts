@@ -77,14 +77,15 @@ export function parseURL(input = "", defaultProto?: string): ParsedURL {
   // eslint-disable-next-line prefer-const
   let [, host = "", path = ""] = hostAndPath.match(/([^#/?]*)(.*)?/) || [];
 
-  if (protocol === "file:") {
+  const normalizedProtocol = protocol.toLowerCase();
+  if (normalizedProtocol === "file:") {
     path = path.replace(/\/(?=[A-Za-z]:)/, "");
   }
 
   const { pathname, search, hash } = parsePath(path);
 
   return {
-    protocol: protocol.toLowerCase(),
+    protocol: normalizedProtocol,
     auth: auth ? auth.slice(0, Math.max(0, auth.length - 1)) : "",
     host,
     pathname,
