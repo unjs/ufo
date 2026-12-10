@@ -13,6 +13,7 @@ import {
   withFragment,
   withoutFragment,
   withoutHost,
+  withoutQuery,
 } from "../src";
 
 describe("hasProtocol", () => {
@@ -376,6 +377,30 @@ describe("withoutHost", () => {
   for (const t of tests) {
     test(`${t.input}`, () => {
       expect(withoutHost(t.input)).toBe(t.out);
+    });
+  }
+});
+
+describe("withoutQuery", () => {
+  const tests = [
+    { input: "/foo?a=1&b=2#top", keys: ["a"], out: "/foo?b=2#top" },
+    { input: "/foo?foo=1&bar=2&baz=3", keys: ["foo", "bar"], out: "/foo?baz=3" },
+    { input: "/foo?a=1&b=2", keys: ["missing"], out: "/foo?a=1&b=2" },
+    { input: "/foo", keys: ["a"], out: "/foo" },
+    { input: "/foo?", keys: ["a"], out: "/foo" },
+    { input: "/foo?a=1&b=2", keys: ["a", "b"], out: "/foo" },
+    { input: "/foo?a=1&b=2&c=3", keys: ["b"], out: "/foo?a=1&c=3" },
+    {
+      input: "http://example.com/foo?x=1&y=2#hash",
+      keys: ["x"],
+      out: "http://example.com/foo?y=2#hash",
+    },
+    { input: "/foo?a=1&a=2&b=3", keys: ["a"], out: "/foo?b=3" },
+  ];
+
+  for (const t of tests) {
+    test(`${t.input} keys: ${JSON.stringify(t.keys)}`, () => {
+      expect(withoutQuery(t.input, t.keys)).toBe(t.out);
     });
   }
 });
