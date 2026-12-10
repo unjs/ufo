@@ -3,7 +3,8 @@ import { cleanDoubleSlashes } from "../src";
 
 describe("cleanDoubleSlashes", () => {
   const tests = {
-    "//foo//bar//": "/foo/bar/",
+    "//foo//bar//": "//foo/bar/",
+    "//cdn.example.com//assets//app.js": "//cdn.example.com/assets/app.js",
     "http://foo.com//": "http://foo.com/",
     "http://foo.com/bar//foo/": "http://foo.com/bar/foo/",
     "http://example.com/analyze//http://localhost:3000//":

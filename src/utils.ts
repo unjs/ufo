@@ -254,10 +254,13 @@ export function withLeadingSlash(input = ""): string {
 /**
  * Removes double slashes from the URL.
  *
+ * Protocol-relative URLs (starting with `//`) preserve their leading `//` while
+ * cleaning any subsequent double slashes.
+ *
  * @example
  *
  * ```js
- * cleanDoubleSlashes("//foo//bar//"); // "/foo/bar/"
+ * cleanDoubleSlashes("//foo//bar//"); // "//foo/bar/"
  *
  * cleanDoubleSlashes("http://example.com/analyze//http://localhost:3000//");
  * // Returns "http://example.com/analyze/http://localhost:3000/"
@@ -266,6 +269,9 @@ export function withLeadingSlash(input = ""): string {
  * @group utils
  */
 export function cleanDoubleSlashes(input = ""): string {
+  if (input.startsWith("//")) {
+    return "//" + input.slice(2).replace(/\/{2,}/g, "/");
+  }
   return input
     .split("://")
     .map((string_) => string_.replace(/\/{2,}/g, "/"))
@@ -381,6 +387,25 @@ export function filterQuery(
 }
 
 /**
+ * Removes the given query keys from the URL.
+ *
+ * @example
+ *
+ * ```js
+ * withoutQuery("/foo?a=1&b=2#top", ["a"]); // "/foo?b=2#top"
+ *
+ * withoutQuery("/foo?foo=1&bar=2&baz=3", ["foo", "bar"]); // "/foo?baz=3"
+ *
+ * withoutQuery("/foo?a=1&b=2", ["missing"]); // "/foo?a=1&b=2"
+ * ```
+ *
+ * @group utils
+ */
+export function withoutQuery(input: string, keys: string[]): string {
+  return filterQuery(input, (key) => !keys.includes(key));
+}
+
+/**
  * Parses and decodes the query object of an input URL into an object.
  *
  * @example
@@ -398,21 +423,21 @@ export function getQuery<T extends ParsedQuery = ParsedQuery>(
 }
 
 /**
- * Checks if the input URL is empty or `/`.
+ * Checks if the input URL is empty, `/`, `?`, or `#`.
  *
  * @group utils
  */
 export function isEmptyURL(url: string) {
-  return !url || url === "/";
+  return !url || url === "/" || url === "?" || url === "#";
 }
 
 /**
- * Checks if the input URL is neither empty nor `/`.
+ * Checks if the input URL is neither empty, `/`, `?`, nor `#`.
  *
  * @group utils
  */
 export function isNonEmptyURL(url: string) {
-  return url && url !== "/";
+  return Boolean(url && url !== "/" && url !== "?" && url !== "#");
 }
 
 /**
@@ -718,6 +743,27 @@ export function isEqual(a: string, b: string, options: CompareURLOptions = {}) {
     b = decode(b);
   }
   return a === b;
+}
+
+/**
+ * Checks if the URL has a non-empty fragment (hash).
+ *
+ * @example
+ *
+ * ```js
+ * hasFragment("/foo#bar"); // true
+ * hasFragment("/foo#"); // false
+ * hasFragment("/foo"); // false
+ * ```
+ *
+ * @group utils
+ */
+export function hasFragment(input: string): boolean {
+  if (!input) {
+    return false;
+  }
+  const { hash } = parseURL(input);
+  return hash.length > 1;
 }
 
 /**
