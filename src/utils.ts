@@ -605,12 +605,17 @@ export function normalizeURL(input: string): string {
 
 /**
  * Resolves multiple URL segments into a single URL.
+ * Each segment's path is appended to the base path, including paths that start with `/`.
+ * Later query values replace earlier values for the same key, and the last non-empty fragment wins.
  *
  * @example
  *
  * ```js
  * resolveURL("http://foo.com/foo?test=123#token", "bar", "baz");
  * // Returns "http://foo.com/foo/bar/baz?test=123#token"
+ *
+ * resolveURL("/docs?lang=en&page=1#top", "/guide?page=2#install");
+ * // Returns "/docs/guide?lang=en&page=2#install"
  * ```
  *
  * @group utils
