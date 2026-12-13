@@ -194,37 +194,24 @@ export function stringifyParsedURL(parsed: Partial<ParsedURL>): string {
   return proto + auth + host + pathname + search + hash;
 }
 
-const FILENAME_STRICT_REGEX = /(?:^|\/)([^/]+\.[^/]+)$/;
-const FILENAME_REGEX = /(?:^|\/)([^/]+)$/;
-
-/**
- * Parses a URL and returns last segment in path as filename.
- *
- * If `{ strict: true }` is passed as the second argument, it will only return the last segment only if ending with an extension.
- *
- * @group parsing_utils
- *
- * @example
- *
- * ```js
- * // Result: filename.ext
- * parseFilename("http://example.com/path/to/filename.ext");
- *
- * // Result: undefined
- * parseFilename("/path/to/.hidden-file", { strict: true });
- * ```
- *
- * @param [input] - The URL to parse.
- * @param [opts]  - Options to use while parsing
- */
 export function parseFilename(
   input = "",
   opts?: { strict?: boolean },
 ): string | undefined {
   const { pathname } = parseURL(input);
-  const matches = opts?.strict
-    ? pathname.match(FILENAME_STRICT_REGEX)
-    : pathname.match(FILENAME_REGEX);
-  const filename = matches ? matches[1] : undefined;
-  return filename === "." || filename === ".." ? undefined : filename;
+  if (!pathname) {
+    return undefined;
+  }
+  const lastSlash = pathname.lastIndexOf("/");
+  const segment = lastSlash === -1 ? pathname : pathname.slice(lastSlash + 1);
+  if (!segment || segment === "." || segment === "..") {
+    return undefined;
+  }
+  if (opts?.strict) {
+    const dotIndex = segment.lastIndexOf(".");
+    if (dotIndex <= 0 || dotIndex === segment.length - 1) {
+      return undefined;
+    }
+  }
+  return segment;
 }
