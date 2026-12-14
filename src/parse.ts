@@ -208,8 +208,8 @@ export function parseFilename(
     return undefined;
   }
   if (opts?.strict) {
-    const dotIndex = segment.lastIndexOf(".");
-    if (dotIndex <= 0 || dotIndex === segment.length - 1) {
+    const dotIndex = segment.indexOf(".", 1);
+    if (dotIndex === -1 || dotIndex === segment.length - 1) {
       return undefined;
     }
   }

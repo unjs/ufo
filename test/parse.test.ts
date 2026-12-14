@@ -294,6 +294,9 @@ describe("parseFilename", () => {
     { input: ["..", true], out: undefined },
     { input: [".hidden.ext", true], out: ".hidden.ext" },
     { input: ["file.", true], out: undefined },
+    { input: ["/a.b.", true], out: "a.b." },
+    { input: ["a.b.", true], out: "a.b." },
+    { input: ["...", true], out: "..." },
     { input: ["..a", true], out: "..a" },
     { input: ["a.".repeat(8000) + "/", true], out: undefined },
   ] as const;
