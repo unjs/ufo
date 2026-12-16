@@ -29,6 +29,14 @@ describe("withBase", () => {
       out: "/admin/admin-dashboard",
     },
     { base: "/admin/", input: "/admin/dashboard", out: "/admin/dashboard" },
+    { base: "/base", input: "/base#section", out: "/base#section" },
+    { base: "/base/", input: "/base#section", out: "/base#section" },
+    { base: "/base", input: "/base#", out: "/base#" },
+    {
+      base: "/base",
+      input: "/base#section?query=value",
+      out: "/base#section?query=value",
+    },
   ];
 
   for (const t of tests) {
@@ -52,6 +60,14 @@ describe("withoutBase", () => {
     { base: "/", input: "/test/", out: "/test/" },
     { base: "/", input: "/?test", out: "/?test" },
     { base: "/api", input: "/api?test", out: "/?test" },
+    { base: "/base", input: "/base#section", out: "/#section" },
+    { base: "/base/", input: "/base#section", out: "/#section" },
+    { base: "/base", input: "/base#", out: "/#" },
+    {
+      base: "/base",
+      input: "/base#section?query=value",
+      out: "/#section?query=value",
+    },
     { base: "/base/", input: "https://test.com", out: "https://test.com" },
     { base: "/", input: "https://test.com", out: "https://test.com" },
     { base: "/admin/", input: "/admin-dashboard", out: "/admin-dashboard" },
