@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { filterQuery, getQuery, withQuery } from "../src";
+import { filterQuery, getQuery, parseQuery, withQuery } from "../src";
 
 describe("withQuery", () => {
   const tests = [
@@ -108,4 +108,25 @@ describe("getQuery", () => {
       expect(getQuery(t)).toMatchObject(tests[t]);
     });
   }
+});
+
+describe("parseQuery reserved keys", () => {
+  // A query string is attacker-controlled, so `__proto__` and `constructor` are dropped
+  // rather than assigned: `parseQuery("__proto__=x")` must not answer with a `__proto__` key.
+  test("drops __proto__ and constructor keys", () => {
+    const parsed = parseQuery(
+      "__proto__=polluted&constructor=also&a=1",
+    ) as Record<string, unknown>;
+    expect(Object.keys(parsed)).toEqual(["a"]);
+    expect(parsed["__proto__"]).toBeUndefined();
+    expect(parsed["constructor"]).toBeUndefined();
+    expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
+  });
+
+  test("still reads a key that only contains them", () => {
+    expect(parseQuery("my__proto__=1&constructorish=2")).toEqual({
+      my__proto__: "1",
+      constructorish: "2",
+    });
+  });
 });
