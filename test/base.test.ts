@@ -29,6 +29,37 @@ describe("withBase", () => {
       out: "/admin/admin-dashboard",
     },
     { base: "/admin/", input: "/admin/dashboard", out: "/admin/dashboard" },
+    // Fragment boundaries
+    { base: "/base", input: "/base#section", out: "/base#section" },
+    { base: "/base/", input: "/base#section", out: "/base#section" },
+    { base: "/base", input: "/base/#section", out: "/base/#section" },
+    { base: "/base/", input: "/base/#section", out: "/base/#section" },
+    { base: "/base", input: "/base#", out: "/base#" },
+    { base: "/base/", input: "/base#", out: "/base#" },
+    {
+      base: "/base",
+      input: "/base#section?query=value",
+      out: "/base#section?query=value",
+    },
+    {
+      base: "/base/",
+      input: "/base#section?query=value",
+      out: "/base#section?query=value",
+    },
+    { base: "/base", input: "/base?a=1#section", out: "/base?a=1#section" },
+    { base: "/base/", input: "/base?a=1#section", out: "/base?a=1#section" },
+    {
+      base: "/base",
+      input: "/base2#section",
+      out: "/base/base2#section",
+    },
+    {
+      base: "/base/",
+      input: "/base2#section",
+      out: "/base/base2#section",
+    },
+    { base: "/a/b", input: "/a/b#frag", out: "/a/b#frag" },
+    { base: "/a/b/", input: "/a/b#frag", out: "/a/b#frag" },
   ];
 
   for (const t of tests) {
@@ -67,6 +98,29 @@ describe("withoutBase", () => {
     { base: "/legacy/", input: "/legacy//evil.com", out: "/evil.com" },
     { base: "/legacy", input: "/legacy///evil.com", out: "/evil.com" },
     { base: "/legacy", input: "/legacy//", out: "/" },
+    // Fragment boundaries
+    { base: "/base", input: "/base#section", out: "/#section" },
+    { base: "/base/", input: "/base#section", out: "/#section" },
+    { base: "/base", input: "/base/#section", out: "/#section" },
+    { base: "/base/", input: "/base/#section", out: "/#section" },
+    { base: "/base", input: "/base#", out: "/#" },
+    { base: "/base/", input: "/base#", out: "/#" },
+    {
+      base: "/base",
+      input: "/base#section?query=value",
+      out: "/#section?query=value",
+    },
+    {
+      base: "/base/",
+      input: "/base#section?query=value",
+      out: "/#section?query=value",
+    },
+    { base: "/base", input: "/base?a=1#section", out: "/?a=1#section" },
+    { base: "/base/", input: "/base?a=1#section", out: "/?a=1#section" },
+    { base: "/base", input: "/base2#section", out: "/base2#section" },
+    { base: "/base/", input: "/base2#section", out: "/base2#section" },
+    { base: "/a/b", input: "/a/b#frag", out: "/#frag" },
+    { base: "/a/b/", input: "/a/b#frag", out: "/#frag" },
   ];
 
   for (const t of tests) {
