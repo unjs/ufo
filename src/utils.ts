@@ -11,7 +11,7 @@ import {
 const PROTOCOL_STRICT_REGEX = /^[\s\w\0+.-]{2,}:([/\\]{1,2})/;
 const PROTOCOL_REGEX = /^[\s\w\0+.-]{2,}:([/\\]{2})?/;
 const PROTOCOL_RELATIVE_REGEX = /^([/\\]\s*){2,}[^/\\]/;
-const PROTOCOL_SCRIPT_RE = /^[\s\0]*(blob|data|javascript|vbscript):/i;
+const PROTOCOL_SCRIPT_RE = /^[\u0000-\u0020\s]*(blob|data|javascript|vbscript):/i;
 const TRAILING_SLASH_RE = /\/$|\/\?|\/#/;
 const JOIN_LEADING_SLASH_RE = /^\.?\//;
 
@@ -104,7 +104,9 @@ export function hasProtocol(
  * @group utils
  */
 export function isScriptProtocol(protocol?: string) {
-  return !!protocol && PROTOCOL_SCRIPT_RE.test(protocol);
+  return (
+    !!protocol && PROTOCOL_SCRIPT_RE.test(protocol.replaceAll(/[\t\n\r]/g, ""))
+  );
 }
 
 /**
