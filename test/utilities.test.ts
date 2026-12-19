@@ -68,12 +68,27 @@ describe("isScriptProtocol", () => {
     { input: "javaScript:", out: true },
     { input: "vbscript:", out: true },
     { input: "\0vbscript:", out: true },
+    { input: "javascript:alert(1)", out: true },
+    { input: "JAVASCRIPT:alert(1)", out: true },
+    { input: "  \0javascript:alert(1)", out: true },
+    { input: "data:text/html,hello", out: true },
+    { input: "blob:hello", out: true },
+    { input: "vbscript:alert(1)", out: true },
+    { input: "https://example.com", out: false },
+    { input: "https://example.com/javascript:alert(1)", out: false },
+    { input: "/javascript:alert(1)", out: false },
+    { input: "javascript", out: false },
+    { input: "", out: false },
   ];
   for (const t of tests) {
     test(t.input.toString(), () => {
       expect(isScriptProtocol(t.input)).toBe(t.out);
     });
   }
+
+  test("undefined", () => {
+    expect(isScriptProtocol()).toBe(false);
+  });
 });
 
 describe("isRelative", () => {
