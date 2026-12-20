@@ -272,6 +272,16 @@ export function cleanDoubleSlashes(input = ""): string {
     .join("://");
 }
 
+// Match only at a URL boundary so '/admin-dashboard' does not match '/admin'.
+// Expects `base` to be non-empty, not "/", and without a trailing slash.
+function hasBasePrefix(input: string, base: string): boolean {
+  if (!input.startsWith(base)) {
+    return false;
+  }
+  const nextChar = input[base.length];
+  return !nextChar || nextChar === "/" || nextChar === "?" || nextChar === "#";
+}
+
 /**
  * Ensures the URL or pathname starts with base.
  *
@@ -292,14 +302,7 @@ export function withBase(input: string, base: string) {
     return input;
   }
   const _base = withoutTrailingSlash(base);
-  if (input.startsWith(_base)) {
-    const nextChar = input[_base.length];
-    // Ensure '/admin-dashboard' is not considered as having base '/admin/'
-    if (!nextChar || nextChar === "/" || nextChar === "?") {
-      return input;
-    }
-  }
-  return joinURL(_base, input);
+  return hasBasePrefix(input, _base) ? input : joinURL(_base, input);
 }
 
 /**
@@ -320,12 +323,7 @@ export function withoutBase(input: string, base: string) {
     return input;
   }
   const _base = withoutTrailingSlash(base);
-  if (!input.startsWith(_base)) {
-    return input;
-  }
-  // Ensure '/admin-dashboard' is not considered as having base '/admin/'
-  const nextChar = input[_base.length];
-  if (nextChar && nextChar !== "/" && nextChar !== "?") {
+  if (!hasBasePrefix(input, _base)) {
     return input;
   }
   // Collapse leading slashes to prevent protocol-relative URL injection
