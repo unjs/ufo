@@ -44,9 +44,9 @@ export type ParsedQuery = Record<string, string | string[]>;
  *
  * @group Query_utils
  */
-export function parseQuery<T extends ParsedQuery = ParsedQuery>(
-  parametersString = "",
-): T {
+export /*#__NO_SIDE_EFFECTS__*/ function parseQuery<
+  T extends ParsedQuery = ParsedQuery,
+>(parametersString = ""): T {
   // TODO: Use new EmptyObject() instead of Object.create(null) for better performance in next major version
   // https://github.com/unjs/ufo/pull/290
   const object: ParsedQuery = Object.create(null);
