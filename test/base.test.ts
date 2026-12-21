@@ -29,6 +29,10 @@ describe("withBase", () => {
       out: "/admin/admin-dashboard",
     },
     { base: "/admin/", input: "/admin/dashboard", out: "/admin/dashboard" },
+    { base: "/base", input: "/base#section", out: "/base#section" },
+    { base: "/base/", input: "/base#section", out: "/base#section" },
+    { base: "/base", input: "/base#", out: "/base#" },
+    { base: "/base", input: "/base#section?a=1", out: "/base#section?a=1" },
   ];
 
   for (const t of tests) {
@@ -67,6 +71,10 @@ describe("withoutBase", () => {
     { base: "/legacy/", input: "/legacy//evil.com", out: "/evil.com" },
     { base: "/legacy", input: "/legacy///evil.com", out: "/evil.com" },
     { base: "/legacy", input: "/legacy//", out: "/" },
+    { base: "/base", input: "/base#section", out: "/#section" },
+    { base: "/base/", input: "/base#section", out: "/#section" },
+    { base: "/base", input: "/base#", out: "/#" },
+    { base: "/base", input: "/base#section?a=1", out: "/#section?a=1" },
   ];
 
   for (const t of tests) {
