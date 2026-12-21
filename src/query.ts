@@ -104,6 +104,7 @@ export function encodeQueryItem(
 
   if (Array.isArray(value)) {
     return value
+      .filter((_value: QueryValue) => _value !== undefined)
       .map(
         (_value: QueryValue) =>
           `${encodeQueryKey(key)}=${encodeQueryValue(_value)}`,
