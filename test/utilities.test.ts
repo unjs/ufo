@@ -68,6 +68,15 @@ describe("isScriptProtocol", () => {
     { input: "javaScript:", out: true },
     { input: "vbscript:", out: true },
     { input: "\0vbscript:", out: true },
+    { input: "javascript:alert(1)", out: true },
+    { input: "data:text/html,hello", out: true },
+    { input: "blob:hello", out: true },
+    { input: "vbscript:alert(1)", out: true },
+    { input: " JaVaScRiPt:alert(1)", out: true },
+    { input: "https://example.com", out: false },
+    { input: "javascriptx:alert(1)", out: false },
+    { input: "datax:text/html,hello", out: false },
+    { input: "/javascript:alert(1)", out: false },
   ];
   for (const t of tests) {
     test(t.input.toString(), () => {
