@@ -42,6 +42,8 @@ describe("withQuery", () => {
       out: "/?json=%7B%22test%22:%5B%22content%22%5D%7D",
     },
     { input: "/", query: { param: ["3", ""] }, out: "/?param=3&param=" },
+    { input: "/", query: { param: [undefined, "3"] }, out: "/?param=3" },
+    { input: "/?param=1", query: { param: [undefined] }, out: "/" },
     { input: "/", query: { param: ["", "3"] }, out: "/?param=&param=3" },
     {
       input: "/",
