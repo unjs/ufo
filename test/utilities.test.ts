@@ -265,6 +265,13 @@ describe("isEqual", () => {
     { input: ["foo", "/foo", { leadingSlash: true }], out: false },
     { input: ["foo", "foo/", { trailingSlash: true }], out: false },
     { input: ["/foo%20bar/", "/foo bar", { encoding: true }], out: false },
+    { input: ["/foo?bar=1", "/foo/?bar=1"], out: true },
+    { input: ["/foo#bar", "/foo/#bar"], out: true },
+    {
+      input: ["/foo?bar=1", "/foo/?bar=1", { trailingSlash: true }],
+      out: false,
+    },
+    { input: ["/foo#bar", "/foo/#bar", { trailingSlash: true }], out: false },
   ];
 
   for (const t of tests) {
