@@ -706,8 +706,8 @@ interface CompareURLOptions {
  */
 export function isEqual(a: string, b: string, options: CompareURLOptions = {}) {
   if (!options.trailingSlash) {
-    a = withTrailingSlash(a);
-    b = withTrailingSlash(b);
+    a = withoutTrailingSlash(a, true);
+    b = withoutTrailingSlash(b, true);
   }
   if (!options.leadingSlash) {
     a = withLeadingSlash(a);

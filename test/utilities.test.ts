@@ -265,6 +265,17 @@ describe("isEqual", () => {
     { input: ["foo", "/foo", { leadingSlash: true }], out: false },
     { input: ["foo", "foo/", { trailingSlash: true }], out: false },
     { input: ["/foo%20bar/", "/foo bar", { encoding: true }], out: false },
+    { input: ["/products?page=1", "/products/?page=1"], out: true },
+    { input: ["/products#top", "/products/#top"], out: true },
+    { input: ["/products?next=/", "/products/?next=/"], out: true },
+    { input: ["/products?next=/cart", "/products?next=/cart/"], out: false },
+    { input: ["/products?next=/cart/", "/products/?next=/cart/"], out: true },
+    { input: ["/products#/cart", "/products#/cart/"], out: false },
+    { input: ["/products#/cart/", "/products/#/cart/"], out: true },
+    {
+      input: ["/products?page=1", "/products/?page=1", { trailingSlash: true }],
+      out: false,
+    },
   ];
 
   for (const t of tests) {
