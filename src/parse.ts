@@ -1,3 +1,6 @@
+import { Option, String } from "effect";
+
+import * as Split from "./_split";
 import type {
   ParseAuthResult,
   ParseFilename,
@@ -7,194 +10,108 @@ import type {
   Refine,
   StringifyParsedURLResult,
 } from "./_types";
-import { hasProtocol, isScriptProtocol, isSpecialScheme } from "./utils/protocol";
-import { decode } from "./encoding";
-
-const protocolRelative = Symbol.for("ufo:protocolRelative");
-
-/**
- * Safely extracts a named capture group from a regex match, returning `""` when absent.
- *
- * @param groups - The `groups` object from a regex match result (may be `undefined`).
- * @param key - The name of the capture group to extract.
- * @returns The captured string, or `""` if the group is absent.
- */
-function grp(groups: Record<string, string> | undefined, key: string): string {
-  return groups?.[key] ?? "";
-}
-
-export interface ParsedURL {
-  protocol?: string;
-  host?: string;
-  auth?: string;
-  href?: string;
-  pathname: string;
-  hash: string;
-  search: string;
-  [protocolRelative]?: boolean;
-}
-
-export type ParsedPath = Pick<ParsedURL, "pathname" | "hash" | "search">;
-
-export interface ParsedAuth {
-  username: string;
-  password: string;
-}
-
-export interface ParsedHost {
-  hostname: string;
-  port: string | undefined;
-}
+import * as Encoding from "./encoding";
+import type { ParsedAuth, ParsedHost, ParsedPath, ParsedURL } from "./schema";
+import * as Protocol from "./utils/protocol";
 
 export function parsePath<const S extends string>(
-  input: S,
+  input: S
 ): Refine<S, ParsePathType<S>, ParsedPath>;
 export function parsePath(input?: string): ParsedPath;
 /**
- * Splits the input string into three parts, and returns an object with those three parts.
+ * Splits text at its `?` and `#`. The parts are not decoded.
  *
  * @example
  *
  * ```js
- * parsePath("http://foo.com/foo?test=123#token");
- * // { pathname: 'http://foo.com/foo', search: '?test=123', hash: '#token' }
+ * parsePath("/foo?test=123#token");
+ * // { pathname: "/foo", search: "?test=123", hash: "#token" }
  * ```
  *
- * @group parsing_utils
- *
- * @param [input] - The URL to parse.
- * @returns An object with three properties: `pathname`, `search`, and `hash`.
+ * @group parsing
  */
 export function parsePath(input = ""): ParsedPath {
-  const pathMatch = /(?<pathname>[^#?]*)(?<search>\?[^#]*)?(?<hash>#.*)?/u.exec(input);
-  const pathname = pathMatch?.groups?.["pathname"] ?? "";
-  const search = pathMatch?.groups?.["search"] ?? "";
-  const hash = pathMatch?.groups?.["hash"] ?? "";
+  const [beforeHash, hash] = Split.splitAt(input, /#/u);
+  const [pathname, search] = Split.splitAt(beforeHash, /\?/u);
 
-  return {
-    hash,
-    pathname,
-    search,
-  };
+  return { hash, pathname, search };
 }
 
-function splitAuthorityAndPath(authorityAndPath: string): { auth: string; hostAndPath: string } {
-  const termIdx = authorityAndPath.search(/[/?#]/u);
-  const authoritySlice = termIdx === -1 ? authorityAndPath : authorityAndPath.slice(0, termIdx);
-  const pathSlice = termIdx === -1 ? "" : authorityAndPath.slice(termIdx);
-  const lastAtInAuthority = authoritySlice.lastIndexOf("@");
-
-  if (lastAtInAuthority === -1) {
-    return {
-      auth: "",
-      hostAndPath: authorityAndPath,
-    };
-  }
+/** The last `@` ends the userinfo; an earlier one belongs to it and is written as `%40`. */
+const splitUserinfo = (authority: string) => {
+  const at = authority.lastIndexOf("@");
 
   return {
-    auth: authoritySlice.slice(0, lastAtInAuthority).replaceAll("@", "%40"),
-    hostAndPath: authoritySlice.slice(lastAtInAuthority + 1) + pathSlice,
+    auth: authority.slice(0, Math.max(at, 0)).replaceAll("@", "%40"),
+    host: authority.slice(at + 1),
   };
-}
+};
 
 export function parseURL<const S extends string>(input: S): Refine<S, ParseURL<S>, ParsedURL>;
 export function parseURL(input?: string, defaultProto?: string): ParsedURL;
 /**
- * Takes a URL string and returns an object with the URL's `protocol`, `auth`, `host`, `pathname`, `search`, and `hash`.
+ * Parses any URL: absolute, `//host/path`, relative or opaque. It never fails.
+ *
+ * `protocol`, `auth` and `host` are `Option`s. The host is the one a browser would contact, also for
+ * input such as `http:\\evil.com` or `///evil.com`. The parts are not decoded.
  *
  * @example
  *
  * ```js
  * parseURL("http://foo.com/foo?test=123#token");
- * // { protocol: 'http:', auth: '', host: 'foo.com', pathname: '/foo', search: '?test=123', hash: '#token' }
+ * // {
+ * //   protocol: Option.some("http:"),
+ * //   auth: Option.none(),
+ * //   host: Option.some("foo.com"),
+ * //   pathname: "/foo",
+ * //   search: "?test=123",
+ * //   hash: "#token",
+ * // }
  *
- * parseURL("foo.com/foo?test=123#token");
- * // { pathname: 'foo.com/foo', search: '?test=123', hash: '#token' }
- *
- * parseURL("foo.com/foo?test=123#token", "https://");
- * // { protocol: 'https:', auth: '', host: 'foo.com', pathname: '/foo', search: '?test=123', hash: '#token' }
+ * parseURL("foo.com/foo").host; // Option.none(), because this is a relative path
+ * parseURL("foo.com/foo", "https://").host; // Option.some("foo.com")
  * ```
  *
- * @group parsing_utils
- *
- * @param input - The URL to parse.
- * @param defaultProto - The default protocol to use if the input has none.
- * @returns A parsed URL object.
+ * @group parsing
  */
-export function parseURL(input = "", defaultProto?: string): ParsedURL {
-  const normalizedInput = input.replaceAll(/[\t\n\r]/gu, "");
-  const schemeMatch = /^[\s\0]*(?<scheme>[\w+.-]{2,}):(?<rest>.*)/su.exec(normalizedInput);
-  if (schemeMatch && isScriptProtocol(grp(schemeMatch.groups, "scheme"))) {
-    const proto = `${grp(schemeMatch.groups, "scheme").toLowerCase()}:`;
-    const pathname = grp(schemeMatch.groups, "rest");
-    const rawProtoMatch = /^[\s\0]*(?<rawScheme>[\w+.-]{2,}:)/u.exec(normalizedInput);
-    const rawProto = grp(rawProtoMatch?.groups, "rawScheme") || proto;
+export function parseURL(input = "", defaultProto = ""): ParsedURL {
+  const text = Split.stripNoise(input);
+  const scheme = Split.schemeOf(text);
+
+  if (Protocol.isScriptProtocol(scheme)) {
     return {
-      auth: "",
+      auth: Option.none(),
       hash: "",
-      host: "",
-      href: rawProto + pathname,
-      pathname,
-      protocol: proto,
+      host: Option.none(),
+      pathname: text.slice(scheme.length),
+      protocol: Option.some(scheme.toLowerCase()),
       search: "",
     };
   }
 
-  if (!hasProtocol(normalizedInput, { acceptRelative: true })) {
-    return defaultProto !== undefined && defaultProto !== ""
-      ? parseURL(defaultProto + normalizedInput)
-      : parsePath(normalizedInput);
-  }
+  const { authority, protocol, rest } = Split.splitUrl(text);
 
-  // Opaque-scheme URIs: `scheme:` NOT followed by `//` (RFC 3986 §3).
-  // Handles mailto:, tel:, urn:, data:, blob:, etc.
-  const opaqueMatch = /^[\s\0]*(?<opaqueScheme>[A-Z][A-Z0-9+.-]*:)(?!\/\/)(?<opaqueRest>.*)/iu.exec(
-    normalizedInput,
-  );
-  if (opaqueMatch) {
-    const proto = grp(opaqueMatch.groups, "opaqueScheme");
-    const rest = grp(opaqueMatch.groups, "opaqueRest");
-    const { pathname, search, hash } = parsePath(rest);
+  if (authority !== undefined) {
+    const { auth, host } = splitUserinfo(authority);
+    const path = protocol === "file:" ? rest.replace(/^\/(?=[A-Z]:)/iu, "") : rest;
+
     return {
-      auth: "",
-      hash,
-      host: "",
-      pathname,
-      protocol: proto.toLowerCase(),
-      search,
+      ...parsePath(path),
+      auth: Option.liftPredicate(auth, String.isNonEmpty),
+      host: Option.some(host),
+      protocol: Option.liftPredicate(protocol, String.isNonEmpty),
     };
   }
 
-  const schemePrefix = /^[\s\0]*(?<schemePrefix>[A-Z][A-Z\d+.-]*:)/iu.exec(normalizedInput);
-  const schemeForCheck = grp(schemePrefix?.groups, "schemePrefix").toLowerCase();
-  const isSpecial = isSpecialScheme(schemeForCheck);
-  const normalized = isSpecial ? normalizedInput.replaceAll("\\", "/") : normalizedInput;
-
-  const authorityMatch = /^[\s\0]*(?<proto>[A-Z][\s\w\0+.-]*:)?\/\/(?<afterAuthority>.*)/iu.exec(
-    normalized,
-  );
-  const protocol = grp(authorityMatch?.groups, "proto");
-  const authorityAndPath = grp(authorityMatch?.groups, "afterAuthority");
-
-  const { auth, hostAndPath } = splitAuthorityAndPath(authorityAndPath);
-  const hostPathMatch = /(?<hostPart>[^#/?]*)(?<pathPart>.*)/su.exec(hostAndPath);
-  const host = grp(hostPathMatch?.groups, "hostPart");
-  let path = grp(hostPathMatch?.groups, "pathPart");
-
-  if (protocol === "file:") {
-    path = path.replace(/\/(?=[A-Z]:)/iu, "");
+  if (protocol === "" && defaultProto !== "") {
+    return parseURL(defaultProto + text);
   }
 
-  const { pathname, search, hash } = parsePath(path);
-
   return {
-    auth,
-    hash,
-    host,
-    pathname,
-    protocol: protocol.toLowerCase(),
-    search,
-    [protocolRelative]: !protocol,
+    ...parsePath(rest),
+    auth: Option.none(),
+    host: Option.none(),
+    protocol: Option.liftPredicate(protocol, String.isNonEmpty),
   };
 }
 
@@ -202,154 +119,132 @@ export function parseAuth(): { password: ""; username: "" };
 export function parseAuth<const S extends string>(input: S): ParseAuthResult<S>;
 export function parseAuth(input?: string): ParsedAuth;
 /**
- * Takes a string of the form `username:password` and returns an object with the username and
- * password decoded.
+ * Splits and decodes `username:password`.
  *
- * @group parsing_utils
+ * @example
  *
- * @param [input] - The URL to parse.
- * @returns An object with two properties: username and password.
+ * ```js
+ * parseAuth("user:p%40ss"); // { username: "user", password: "p@ss" }
+ * ```
+ *
+ * @group parsing
  */
 export function parseAuth(input = ""): ParsedAuth {
-  const firstColon = input.indexOf(":");
-  if (firstColon === -1) {
-    return {
-      password: "",
-      username: decode(input),
-    };
-  }
-  return {
-    password: decode(input.slice(firstColon + 1)),
-    username: decode(input.slice(0, firstColon)),
-  };
+  const [username, rest] = Split.splitAt(input, /:/u);
+
+  return { password: Encoding.decode(rest.slice(1)), username: Encoding.decode(username) };
 }
 
-export function parseHost(): { hostname: ""; port: undefined };
+/** A name or a bracketed IPv6 address, then an optional port. */
+const HOST_RE = /^(?<hostname>\[[^\]]*\]|[^/:]*)(?::(?<port>\d*))?$/u;
+
+export function parseHost(): { hostname: ""; port: Option.None<never> };
 export function parseHost<const S extends string>(input: S): ParseHostResult<S>;
 export function parseHost(input?: string): ParsedHost;
 /**
- * Takes a string, and returns an object with two properties: `hostname` and `port`.
- *
- * IPv6 authorities must be wrapped in `[...]` per WHATWG. The returned `hostname`
- * keeps the surrounding brackets to match `new URL(...).hostname` in Node/browsers,
- * so `stringifyParsedURL` and `$URL.href` re-emit the address unchanged.
+ * Splits a host into its name and port. An IPv6 address keeps its brackets.
  *
  * @example
  *
  * ```js
- * parseHost("foo.com:8080");
- * // { hostname: 'foo.com', port: '8080' }
- *
- * parseHost("[::1]:8080");
- * // { hostname: '[::1]', port: '8080' }
+ * parseHost("foo.com:8080"); // { hostname: "foo.com", port: Option.some("8080") }
+ * parseHost("[::1]"); // { hostname: "[::1]", port: Option.none() }
  * ```
  *
- * @group parsing_utils
- *
- * @param [input] - The URL to parse.
- * @returns An object with `hostname` and `port` (the port is undefined when absent).
+ * @group parsing
  */
 export function parseHost(input = ""): ParsedHost {
-  if (input.startsWith("[")) {
-    const end = input.indexOf("]");
-    if (end === -1) {
-      return { hostname: decode(input), port: undefined };
-    }
-    const hostname = decode(input.slice(0, end + 1));
-    const rest = input.slice(end + 1);
-    if (rest.startsWith(":")) {
-      const p = rest.slice(1);
-      return {
-        hostname,
-        port: p.length > 0 ? p : undefined,
-      };
-    }
-    return { hostname, port: undefined };
-  }
-  const hostPortMatch = /^(?<hostname>[^/:]*)(?::(?<port>\d+))?$/u.exec(input);
-  if (hostPortMatch) {
-    return {
-      hostname: decode(grp(hostPortMatch.groups, "hostname")),
-      port: hostPortMatch.groups?.["port"],
-    };
-  }
+  const { hostname = input, port = "" } = HOST_RE.exec(input)?.groups ?? {};
+
   return {
-    hostname: decode(input),
-    port: undefined,
+    hostname: Encoding.decode(hostname),
+    port: Option.liftPredicate(port, String.isNonEmpty),
   };
 }
 
+const textOf = Option.getOrElse(() => "");
+
+const withPrefix = (text: string, prefix: string): string =>
+  text === "" || text.startsWith(prefix) ? text : prefix + text;
+
 export function stringifyParsedURL<const P extends Partial<ParsedURL>>(
-  parsed: P,
+  parsed: P
 ): StringifyParsedURLResult<P>;
 export function stringifyParsedURL(parsed: Partial<ParsedURL>): string;
 /**
- * Takes a `ParsedURL` object and returns the stringified URL.
+ * Writes a parsed URL as text. Missing parts are left out.
  *
- * @group parsing_utils
+ * A `?`, `#` or `/` that is needed between the parts is added, and a path that would be read as a
+ * host, such as `//evil.com`, gets a single slash.
  *
  * @example
  *
  * ```js
- * const obj = parseURL("http://foo.com/foo?test=123#token");
- * obj.host = "bar.com";
+ * const parsed = parseURL("http://foo.com/foo?test=123");
  *
- * stringifyParsedURL(obj); // "http://bar.com/foo?test=123#token"
+ * stringifyParsedURL({ ...parsed, host: Option.some("bar.com") });
+ * // "http://bar.com/foo?test=123"
  * ```
  *
- * @param [parsed] - The parsed URL
- * @returns A stringified URL.
+ * @group parsing
  */
-export function stringifyParsedURL(parsed: Partial<ParsedURL>): string {
-  const pathname = parsed.pathname ?? "";
-  const rawSearch = parsed.search ?? "";
-  const search = rawSearch === "" ? "" : (rawSearch.startsWith("?") ? "" : "?") + rawSearch;
-  const hash = parsed.hash ?? "";
-  const rawAuth = parsed.auth ?? "";
-  const auth = rawAuth === "" ? "" : `${rawAuth}@`;
-  const host = parsed.host ?? "";
-  const hasAuthority = host !== "" || auth !== "" || Boolean(parsed[protocolRelative]);
-  let proto = "";
-  if (parsed.protocol !== undefined && parsed.protocol !== "") {
-    proto = parsed.protocol + (hasAuthority ? "//" : "");
-  } else if (parsed[protocolRelative] === true) {
-    proto = "//";
-  }
-  return proto + auth + host + pathname + search + hash;
-}
+export function stringifyParsedURL({
+  auth: maybeAuth = Option.none(),
+  hash = "",
+  host: maybeHost = Option.none(),
+  pathname = "",
+  protocol: maybeProtocol = Option.none(),
+  search = "",
+}: Partial<ParsedURL>): string {
+  const auth = textOf(maybeAuth);
+  const host = textOf(maybeHost);
+  const protocol = textOf(maybeProtocol);
+  const suffix = withPrefix(search, "?") + withPrefix(hash, "#");
+  const hasAuthority = Option.isSome(maybeHost) || auth !== "";
 
-const FILENAME_STRICT_REGEX = /(?:^|\/)(?<filename>[^/][^./]*\.[^/]+)$/u;
-const FILENAME_REGEX = /(?:^|\/)(?<filename>[^/]+)$/u;
+  const wouldNameThePath =
+    auth + host === "" &&
+    (protocol === "" || (Split.needsHost(protocol) && /^[/\\]/u.test(pathname)));
+
+  if (hasAuthority && !wouldNameThePath) {
+    const userinfo = auth === "" ? "" : `${auth}@`;
+
+    return `${protocol}//${userinfo}${host}${Split.withPathSlash(pathname)}${suffix}`;
+  }
+
+  const path = Protocol.isScriptProtocol(protocol)
+    ? pathname
+    : Split.collapseLeadingSlashes(pathname);
+
+  return protocol + path + suffix;
+}
 
 export function parseFilename<const S extends string, const Strict extends boolean = false>(
   input: S,
-  opts?: { strict?: Strict },
-): Refine<S, ParseFilename<S, Strict>, string | undefined>;
-export function parseFilename(input?: string, opts?: { strict?: boolean }): string | undefined;
+  options?: { strict?: Strict }
+): Refine<S, ParseFilename<S, Strict>, Option.Option<string>>;
+export function parseFilename(
+  input?: string,
+  options?: { strict?: boolean }
+): Option.Option<string>;
 /**
- * Parses a URL and returns last segment in path as filename.
- *
- * If `{ strict: true }` is passed as the second argument, it will only return the last segment only if ending with an extension.
- *
- * @group parsing_utils
+ * The last segment of the path. With `{ strict: true }` it must have an extension.
  *
  * @example
  *
  * ```js
- * // Result: filename.ext
- * parseFilename("http://example.com/path/to/filename.ext");
- *
- * // Result: undefined
- * parseFilename("/path/to/.hidden-file", { strict: true });
+ * parseFilename("http://example.com/path/to/file.ext"); // Option.some("file.ext")
+ * parseFilename("/path/to/.hidden", { strict: true }); // Option.none()
  * ```
  *
- * @param [input] - The URL to parse.
- * @param [opts] - Options.
- * @param [opts.strict] - Only return filename if it has an extension.
+ * @group parsing
  */
-export function parseFilename(input = "", opts?: { strict?: boolean }): string | undefined {
+export function parseFilename(
+  input = "",
+  { strict = false }: { strict?: boolean } = {}
+): Option.Option<string> {
   const { pathname } = parseURL(input);
-  const matches =
-    opts?.strict === true ? FILENAME_STRICT_REGEX.exec(pathname) : FILENAME_REGEX.exec(pathname);
-  return matches ? grp(matches.groups, "filename") : undefined;
+  const filename = pathname.slice(pathname.lastIndexOf("/") + 1);
+
+  return Option.liftPredicate(filename, (name) => (strict ? /^.[^.]*\../su : /./su).test(name));
 }

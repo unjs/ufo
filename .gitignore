@@ -8,7 +8,8 @@ types
 .conf*
 *vitest-temp*
 .eslintcache
-.agents/
+.agents/*
+!.agents/traits/
 .pi/
 .vite-inspect
 .vite-cache

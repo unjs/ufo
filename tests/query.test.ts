@@ -1,5 +1,6 @@
-// oxlint-disable vitest/prefer-strict-equal -- parseQuery returns a null-prototype object; content-only .toEqual is intentional, null-proto is asserted separately
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
+import { Record } from "effect";
+
 import {
   encodeQueryItem,
   filterQuery,
@@ -9,6 +10,8 @@ import {
   withQuery,
 } from "../src";
 import type { QueryObject } from "../src";
+
+const nothing = undefined;
 
 describe("withQuery", () => {
   const tests = [
@@ -98,80 +101,83 @@ describe("filterQuery", () => {
 });
 
 describe("getQuery", () => {
-  const tests: Record<string, object> = {
-    "http://foo.com/?param=": { param: "" },
-    "http://foo.com/?param=%7B%22a%22:%5B%7B%22obj%22:%5B1,2,3%5D%7D%5D%7D": {
-      param: '{"a":[{"obj":[1,2,3]}]}',
+  const tests: readonly { input: string; out: Record<string, string | string[]> }[] = [
+    { input: "http://foo.com/?param=", out: { param: "" } },
+    {
+      input: "http://foo.com/?param=%7B%22a%22:%5B%7B%22obj%22:%5B1,2,3%5D%7D%5D%7D",
+      out: { param: '{"a":[{"obj":[1,2,3]}]}' },
     },
-    "http://foo.com/?param=&param=2&param=3": { param: ["", "2", "3"] },
-    "http://foo.com/?param=&param=3": { param: ["", "3"] },
-    "http://foo.com/?param=3&param=": { param: ["3", ""] },
-    "http://foo.com/?toString=foo": { toString: "foo" },
-    "http://foo.com/foo?test=123&unicode=%E5%A5%BD": {
-      test: "123",
-      unicode: "好",
+    { input: "http://foo.com/?param=&param=2&param=3", out: { param: ["", "2", "3"] } },
+    { input: "http://foo.com/?param=&param=3", out: { param: ["", "3"] } },
+    { input: "http://foo.com/?param=3&param=", out: { param: ["3", ""] } },
+    { input: "http://foo.com/?toString=foo", out: { toString: "foo" } },
+    {
+      input: "http://foo.com/foo?test=123&unicode=%E5%A5%BD",
+      out: { test: "123", unicode: "好" },
     },
-  };
+  ];
 
-  it.each(Object.entries(tests))("%s", (input, expected) => {
-    expect(getQuery(input)).toMatchObject(expected);
+  it.each(tests)("$input", (t) => {
+    expect(getQuery(t.input)).toMatchObject(t.out);
   });
 });
 
 describe("parseQuery", () => {
   it("returns an empty object for an empty string", () => {
-    expect(parseQuery("")).toEqual({});
+    expect({ ...parseQuery("") }).toStrictEqual({});
   });
 
   it("returns an empty object for a bare '?'", () => {
-    expect(parseQuery("?")).toEqual({});
+    expect({ ...parseQuery("?") }).toStrictEqual({});
   });
 
   it("parses a key with no '=' as empty-string value", () => {
-    expect(parseQuery("a")).toEqual({ a: "" });
+    expect({ ...parseQuery("a") }).toStrictEqual({ a: "" });
   });
 
   it("parses 'a=' as empty-string value", () => {
-    expect(parseQuery("a=")).toEqual({ a: "" });
+    expect({ ...parseQuery("a=") }).toStrictEqual({ a: "" });
   });
 
   it("parses two empty-valued keys", () => {
-    expect(parseQuery("a=&b=")).toEqual({ a: "", b: "" });
+    expect({ ...parseQuery("a=&b=") }).toStrictEqual({ a: "", b: "" });
   });
 
   it("collects repeated keys into an array of strings", () => {
-    expect(parseQuery("a=1&a=2")).toEqual({ a: ["1", "2"] });
+    expect({ ...parseQuery("a=1&a=2") }).toStrictEqual({ a: ["1", "2"] });
   });
 
   it("decodes percent-encoded characters", () => {
-    expect(parseQuery("a=hello%20world")).toEqual({ a: "hello world" });
+    expect({ ...parseQuery("a=hello%20world") }).toStrictEqual({ a: "hello world" });
   });
 
   it("decodes '+' as space (application/x-www-form-urlencoded behavior)", () => {
-    expect(parseQuery("a=hello+world")).toEqual({ a: "hello world" });
+    expect({ ...parseQuery("a=hello+world") }).toStrictEqual({ a: "hello world" });
   });
 
   // Upstream PR #331 + issue #355: preserve empty-key parameters (`=value`).
   it("preserves empty-key parameters (=value → { '': 'value' })", () => {
-    expect(parseQuery("=b")).toEqual({ "": "b" });
-    expect(parseQuery("a=1&=b")).toEqual({ "": "b", a: "1" });
-    expect(parseQuery("==")).toEqual({ "": "=" });
+    expect({ ...parseQuery("=b") }).toStrictEqual({ "": "b" });
+    expect({ ...parseQuery("a=1&=b") }).toStrictEqual({ "": "b", a: "1" });
+    expect({ ...parseQuery("==") }).toStrictEqual({ "": "=" });
   });
 
   // Upstream PR #331: value with `=` is preserved after the first `=`.
   it("treats subsequent `=` chars as value (URLSearchParams parity)", () => {
-    expect(parseQuery("a=b=c=d")).toEqual({ a: "b=c=d" });
+    expect({ ...parseQuery("a=b=c=d") }).toStrictEqual({ a: "b=c=d" });
   });
 
   // Upstream PR #289: prototype pollution guard.
   it("returns a null-prototype object", () => {
     expect(Object.getPrototypeOf(parseQuery("a=1"))).toBeNull();
   });
+
   it("ignores dangerous keys (__proto__, constructor, prototype)", () => {
     const q = parseQuery("__proto__=x&%5F%5Fproto%5F%5F=y&constructor=z&prototype=w&safe=ok");
-    expect(Object.hasOwn(q, "__proto__")).toBe(false);
-    expect(Object.hasOwn(q, "constructor")).toBe(false);
-    expect(Object.hasOwn(q, "prototype")).toBe(false);
+
+    expect(Record.has(q, "__proto__")).toBe(false);
+    expect(Record.has(q, "constructor")).toBe(false);
+    expect(Record.has(q, "prototype")).toBe(false);
     expect(q["safe"]).toBe("ok");
   });
 });
@@ -190,9 +196,9 @@ describe("stringifyQuery", () => {
   });
 
   it("ignores inherited query keys", () => {
-    const proto: Record<string, string> = { inherited: "bad" };
     const query: QueryObject = { own: "ok" };
-    Object.setPrototypeOf(query, proto);
+    Object.setPrototypeOf(query, { inherited: "bad" });
+
     expect(stringifyQuery(query)).toBe("own=ok");
   });
 });
@@ -211,13 +217,13 @@ describe("encodeQueryItem", () => {
   });
 
   it("drops undefined scalar values", () => {
-    const args: [string, undefined] = ["k", undefined];
-    expect(encodeQueryItem(...args)).toBe("");
+    expect(encodeQueryItem("k", nothing)).toBe("");
   });
 });
 
 describe("stringifyQuery/parseQuery round-trip", () => {
   const roundtrips = ["a=", "a=&b=", "a=1&b=", "a=&b=1", "tags=&tags="];
+
   it.each(roundtrips)('round-trips "%s"', (q) => {
     expect(stringifyQuery(parseQuery(q))).toBe(q);
   });
@@ -240,6 +246,7 @@ describe("stringifyQuery/parseQuery round-trip", () => {
 describe("filterQuery prototype", () => {
   it("preserves null prototype of parseQuery output", () => {
     const out = filterQuery("http://x/?a=1&b=2", () => true);
+
     // Behavioral proof: the assembled URL is intact.
     expect(out).toBe("http://x/?a=1&b=2");
   });
@@ -269,8 +276,9 @@ describe("filterQuery + withQuery — chained", () => {
   it("filterQuery then withQuery produces correct combined query", () => {
     const result = withQuery(
       filterQuery("/x?keep=1&drop=2", (k) => k !== "drop"),
-      { added: "1" },
+      { added: "1" }
     );
+
     expect(result).toBe("/x?keep=1&added=1");
   });
 
@@ -278,18 +286,18 @@ describe("filterQuery + withQuery — chained", () => {
     // Fork policy (WHATWG form-urlencoded): filterQuery/withQuery now percent-encode
     // Sub-delimiter chars like `@` in the value slot, matching URLSearchParams output.
     const filtered = filterQuery("/x?email=a%40b.com&drop=1", (k) => k !== "drop");
+
     expect(filtered).toBe("/x?email=a%40b.com");
+
     const result = withQuery(filtered, { extra: "val" });
+
     expect(result).toBe("/x?email=a%40b.com&extra=val");
   });
 });
 
-describe("filterQuery — array-value predicate (characterization)", () => {
-  it('filterQuery(?a=1&a=2, (k,v) => v !== "1") — pin current behavior', () => {
-    // Known-issue: value channel for repeated keys is `string[]`; the predicate receives ["1","2"],
-    // So `v !== "1"` compares array to string — always true → filter keeps both entries.
-    // See plan 009 CORR-05 for the related bug. Pinning current behavior for characterization;
-    // Refinement lands in plan 009.
+describe("filterQuery — a repeated key", () => {
+  it("passes all values of the key to the predicate at once", () => {
+    expect(filterQuery("?a=1&a=2", (_k, v) => !Array.isArray(v))).toBe("");
     expect(filterQuery("?a=1&a=2", (_k, v) => v !== "1")).toBe("?a=1&a=2");
   });
 });
@@ -302,6 +310,7 @@ describe("withQuery — noop and idempotence", () => {
   it("withQuery with empty object after adding is idempotent", () => {
     const r1 = withQuery("/x", { a: "1" });
     const r2 = withQuery(r1, {});
+
     expect(r2).toBe(r1);
   });
 

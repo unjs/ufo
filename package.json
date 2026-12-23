@@ -1,15 +1,19 @@
 {
   "name": "better-ufo",
   "version": "3.0.0",
-  "description": "URL utilities for humans — a security-hardened, WHATWG-conformant, type-refined fork of ufo. Adds parseURL/joinURL/normalizeURL security guards, encoding parity with URLSearchParams.toString(), and literal-preserving TypeScript inference.",
+  "description": "URL utilities for Effect: parse, join, normalise and edit URLs, with typed errors, exact literal types and security guards.",
   "keywords": [
-    "better-ufo",
+    "effect",
+    "effect-schema",
+    "effect-ts",
     "encoding",
-    "fork",
+    "join-url",
     "literal-types",
+    "normalize-url",
     "open-redirect",
     "prototype-pollution",
     "punycode",
+    "query-string",
     "rfc-3986",
     "security",
     "type-safe",
@@ -29,7 +33,7 @@
   "author": "silverfish2525 (fork maintainer)",
   "contributors": [
     "Pooya Parsa <pooya@pi0.io> (https://github.com/pi0)",
-    "See CREDITS.md for the 17 upstream contributors whose work is preserved."
+    "See CREDITS.md for the upstream contributors whose work is preserved."
   ],
   "repository": {
     "type": "git",
@@ -51,38 +55,44 @@
     "access": "public"
   },
   "scripts": {
-    "automd": "automd",
-    "build:docs": "automd",
-    "cache:clean": "vp cache clean",
-    "prepack": "automd && vp pack",
-    "prepare": "vp config --no-agent",
-    "release": "{ git diff --quiet && git diff --cached --quiet; } || { echo 'release: refusing — working tree must be clean (staged or unstaged changes could sweep into the release commit)' >&2; exit 1; } && vp run test && pnpm build:docs && git add README.md && vp run build && changelogen --release --push"
+    "build": "vp pack",
+    "build:docs": "automd --input docs/api.md",
+    "check": "vp check --deny-warnings",
+    "dev": "vp test",
+    "fix": "vp run build:docs && vp lint --fix && vp fmt",
+    "knip": "knip --treat-config-hints-as-errors && knip --strict --treat-config-hints-as-errors",
+    "prepack": "vp pack",
+    "prepare": "vp config --no-agent && effect-tsgo patch --oxlint --tsrs --skip-missing",
+    "release": "{ git diff --quiet && git diff --cached --quiet; } || { echo 'release: refusing — working tree must be clean (staged or unstaged changes could sweep into the release commit)' >&2; exit 1; } && vp run test && vp run build:docs && git add docs/api.md && vp run build && changelogen --release --push",
+    "test": "vp run check && vp run knip && vp test run --coverage"
   },
   "devDependencies": {
-    "@arethetypeswrong/core": "catalog:",
-    "@types/node": "catalog:",
-    "@vitest/coverage-v8": "catalog:",
-    "automd": "catalog:",
-    "changelogen": "catalog:",
-    "knip": "catalog:",
-    "publint": "catalog:",
-    "typescript": "catalog:",
-    "vite-plus": "catalog:"
+    "@arethetypeswrong/core": "0.18.5",
+    "@effect/tsgo": "0.79.0",
+    "@effect/vitest": "4.2.1",
+    "@types/node": "26.6.12",
+    "@vitest/coverage-v8": "5.1.2",
+    "automd": "0.4.3",
+    "changelogen": "0.6.2",
+    "effect": "4.2.1",
+    "knip": "6.57.0",
+    "publint": "0.3.25",
+    "typescript": "7.1.2",
+    "vite-plus": "1.11.1"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.1"
   },
   "devEngines": {
-    "packageManager": {
-      "name": "pnpm",
-      "version": "11.10.0",
-      "onFail": "download"
-    },
-    "runtime": {
-      "name": "node",
-      "version": "^26.5.0",
-      "onFail": "download"
-    }
+    "runtime": [
+      {
+        "name": "node",
+        "version": "26.15.1"
+      }
+    ]
   },
   "engines": {
     "node": ">=22.0.0"
   },
-  "packageManager": "pnpm@11.10.0"
+  "packageManager": "pnpm@12.30.1"
 }

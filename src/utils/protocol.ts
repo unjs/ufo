@@ -1,240 +1,202 @@
+import * as Split from "../_split";
 import type {
   HasProtocolResult,
   IsScriptProtocol,
   IsSpecialScheme,
   Refine,
   WithProtocol,
+  WithoutProtocol,
 } from "../_types";
+import * as DataLast from "./_data-last";
 
-const PROTOCOL_STRICT_REGEX = /^[\s\0]*[A-Z][A-Z0-9+.-]+:[/\\]{1,2}/iu;
-const PROTOCOL_REGEX = /^[\s\0]*[A-Z][\s\w\0+.-]+:(?:[/\\]{2})?/iu;
-// Issue unjs/ufo#237: distinguishes bare `hostname:port` from opaque URI schemes.
+/** `localhost:80` and `a.com:80` are a host and port, not a scheme (unjs/ufo#237). */
 const HOST_PORT_RE =
   /^(?:localhost|[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+):\d+(?:[/?#]|$)/iu;
-const PROTOCOL_RELATIVE_REGEX = /^(?:[/\\]\s*){2,}[^/\\]/u;
-
-const SCHEME_STRIP_RE = /[\t\n\r]/gu;
-
-function normalizeSchemeForProtocolChecks(input: string): string {
-  return input.replace(SCHEME_STRIP_RE, "");
-}
-
-const SCRIPT_SCHEMES: ReadonlySet<string> = new Set(["blob", "data", "javascript", "vbscript"]);
 
 export interface HasProtocolOptions {
+  /** Accept `//host` too. */
   acceptRelative?: boolean;
+  /** Require a slash after the scheme, so `data:text/plain` does not count. */
   strict?: boolean;
 }
 
-/**
- * Options accepted by {@link joinURL} and {@link withBase} to control leading
- * `//` handling on the concatenated result.
- *
- * @group utils
- */
+/** Options for `joinURL` and `withBase`. */
 export interface JoinURLOptions {
-  /**
-   * If `true`, a leading `//` in the concatenated result is preserved (produces
-   * a protocol-relative URL). Default is `false` — the leading `//` is
-   * collapsed to a single `/` to prevent accidental open-redirect payloads
-   * when the base is empty or `"/"`.
-   *
-   * @default false
-   */
+  /** Keep a leading `//` in the result, which makes the first segment a host. */
   allowProtocolRelative?: boolean;
 }
 
-export function hasProtocol<const S extends string>(
-  inputString: S,
-): HasProtocolResult<S, false, false>;
 export function hasProtocol<
   const S extends string,
-  const AR extends boolean,
-  const Str extends boolean,
+  const AcceptRelative extends boolean = false,
+  const Strict extends boolean = false,
 >(
-  inputString: S,
-  opts: { acceptRelative?: AR; strict?: Str },
-): HasProtocolResult<S, boolean extends AR ? boolean : AR, boolean extends Str ? boolean : Str>;
-export function hasProtocol<const S extends string, const AR extends boolean>(
-  inputString: S,
-  acceptRelative: AR,
-): HasProtocolResult<S, boolean extends AR ? boolean : AR, false>;
-export function hasProtocol(inputString: string, opts?: HasProtocolOptions): boolean;
-/** @deprecated Boolean shorthand for { acceptRelative: boolean }; prefer the options object overload. */
-export function hasProtocol(inputString: string, acceptRelative: boolean): boolean;
-
+  input: S,
+  options?: { acceptRelative?: AcceptRelative; strict?: Strict }
+): HasProtocolResult<S, AcceptRelative, Strict>;
+export function hasProtocol(input: string, options?: HasProtocolOptions): boolean;
 /**
- * Checks if the input has a protocol.
- *
- * You can use `{ acceptRelative: true }` to accept relative URLs as valid protocol.
+ * Checks for a protocol.
  *
  * @example
  *
  * ```js
- * hasProtocol('https://example.com'); // true
- *
+ * hasProtocol("https://example.com"); // true
  * hasProtocol("//example.com"); // false
- *
- * hasProtocol('//example.com', { acceptRelative: true });  // true
- *
- * hasProtocol("ftp://example.com"); // true
- *
- * hasProtocol('data:text/plain'); // true
- *
- * hasProtocol('data:text/plain', { strict: true }); // false
+ * hasProtocol("//example.com", { acceptRelative: true }); // true
+ * hasProtocol("data:text/plain", { strict: true }); // false
  * ```
  *
- * @param inputString - The URL string to check for a protocol.
- * @param [opts] - Options or a boolean shorthand for `acceptRelative`.
- * @returns `true` if the input has a protocol (or protocol-relative URL when `acceptRelative` is set).
- * @group utils
+ * @group protocol
  */
-export function hasProtocol(inputString: string, opts: boolean | HasProtocolOptions = {}): boolean {
-  const resolvedOpts: HasProtocolOptions =
-    typeof opts === "boolean" ? { acceptRelative: opts } : opts;
-  const normalized = normalizeSchemeForProtocolChecks(inputString);
-  if (resolvedOpts.strict === true) {
-    return PROTOCOL_STRICT_REGEX.test(normalized);
+export function hasProtocol(
+  input: string,
+  { acceptRelative = false, strict = false }: HasProtocolOptions = {}
+): boolean {
+  const text = Split.stripNoise(input);
+  const scheme = Split.schemeOf(text);
+
+  if (strict) {
+    return scheme !== "" && /^[/\\]/u.test(text.slice(scheme.length));
   }
-  return (
-    PROTOCOL_REGEX.test(normalized) ||
-    (resolvedOpts.acceptRelative === true ? PROTOCOL_RELATIVE_REGEX.test(normalized) : false)
-  );
+
+  return scheme !== "" || (acceptRelative && Split.countAuthoritySlashes("", text) > 0);
 }
 
-export function isScriptProtocol<const S extends string>(protocol: S): IsScriptProtocol<S>;
-export function isScriptProtocol(protocol?: string): boolean;
+export function isScriptProtocol<const S extends string>(input: S): IsScriptProtocol<S>;
+export function isScriptProtocol(input?: string): boolean;
 /**
- * Checks if the input protocol is any of the dangerous `blob:`, `data:`, `javascript`: or `vbscript:` protocols.
+ * Checks for a protocol that can run code: `javascript:`, `data:`, `blob:` or `vbscript:`. It accepts
+ * a protocol or a whole URL, and sees through the characters that browsers skip.
  *
  * @example
  *
  * ```js
  * isScriptProtocol("javascript:alert(1)"); // true
- *
- * isScriptProtocol("data:text/html,hello"); // true
- *
- * isScriptProtocol("blob:hello"); // true
- *
- * isScriptProtocol("vbscript:alert(1)"); // true
- *
+ * isScriptProtocol("java\tscript:"); // true
  * isScriptProtocol("https://example.com"); // false
  * ```
  *
- * @group utils
+ * @group protocol
  */
-export function isScriptProtocol(protocol?: string): boolean {
-  if (protocol === undefined || protocol === "") {
-    return false;
-  }
-  const normalized = normalizeSchemeForProtocolChecks(protocol)
-    .replace(/^[\s\0]+/u, "")
-    .replace(/:$/u, "")
-    .toLowerCase();
-  return SCRIPT_SCHEMES.has(normalized);
+export function isScriptProtocol(input = ""): boolean {
+  return /^(?:blob|data|javascript|vbscript)(?::|$)/iu.test(Split.stripNoise(input));
 }
 
+const changeProtocol = (input: string, protocol: string): string => {
+  const text = Split.stripNoise(input);
+
+  if (HOST_PORT_RE.test(text)) {
+    return protocol + text;
+  }
+
+  const scheme = Split.schemeOf(text);
+  const afterScheme = text.slice(scheme.length);
+  const slashes = Split.countAuthoritySlashes(scheme.toLowerCase(), afterScheme);
+
+  return protocol + afterScheme.slice(slashes);
+};
+
+export function withProtocol<const P extends string>(
+  protocol: P
+): <const S extends string>(input: S) => Refine<S, WithProtocol<S, P>>;
 export function withProtocol<const S extends string, const P extends string>(
   input: S,
-  protocol: P,
+  protocol: P
 ): Refine<S, WithProtocol<S, P>>;
 export function withProtocol(input: string, protocol: string): string;
 /**
- * Adds or replaces protocol of the input URL.
+ * Adds or replaces the protocol. Write it with its slashes. The input must start with a host: in
+ * `https:///path` a browser reads `path` as the host.
  *
  * @example
+ *
  * ```js
  * withProtocol("http://example.com", "ftp://"); // "ftp://example.com"
+ * withProtocol("localhost:3000", "http://"); // "http://localhost:3000"
  * ```
  *
- * @group utils
+ * @group protocol
  */
-export function withProtocol(input: string, protocol: string): string {
-  // Unjs/ufo#237: `localhost:9000` has no scheme; strip only real scheme prefixes.
-  if (HOST_PORT_RE.test(input)) {
-    return protocol + input;
-  }
-  let match = PROTOCOL_REGEX.exec(input);
-  match ??= /^\/{2,}/u.exec(input);
-  if (!match) {
-    return protocol + input;
-  }
-  return protocol + input.slice(match[0].length);
+export function withProtocol(
+  ...parameters: DataLast.DataLastArguments<string>
+): string | ((input: string) => string) {
+  return DataLast.applyDataLast(parameters, changeProtocol);
 }
 
 export function withHttp<const S extends string>(input: S): Refine<S, WithProtocol<S, "http://">>;
 export function withHttp(input: string): string;
 /**
- * Adds or replaces the URL protocol to `http://`.
+ * Adds or replaces the protocol with `http://`.
  *
  * @example
  *
  * ```js
- * withHttp("https://example.com"); // http://example.com
+ * withHttp("https://example.com"); // "http://example.com"
  * ```
  *
- * @group utils
+ * @group protocol
  */
 export function withHttp(input: string): string {
-  return withProtocol(input, "http://");
+  return changeProtocol(input, "http://");
 }
 
 export function withHttps<const S extends string>(input: S): Refine<S, WithProtocol<S, "https://">>;
 export function withHttps(input: string): string;
 /**
- * Adds or replaces the URL protocol to `https://`.
+ * Adds or replaces the protocol with `https://`.
  *
  * @example
  *
  * ```js
- * withHttps("http://example.com"); // https://example.com
+ * withHttps("http://example.com"); // "https://example.com"
  * ```
  *
- * @group utils
+ * @group protocol
  */
 export function withHttps(input: string): string {
-  return withProtocol(input, "https://");
+  return changeProtocol(input, "https://");
 }
 
-export function withoutProtocol<const S extends string>(input: S): Refine<S, WithProtocol<S, "">>;
+export function withoutProtocol<const S extends string>(input: S): Refine<S, WithoutProtocol<S>>;
 export function withoutProtocol(input: string): string;
 /**
- * Removes the protocol from the input.
+ * Removes the protocol and its slashes. The result starts with the host, so it is not a link.
  *
  * @example
+ *
  * ```js
  * withoutProtocol("http://example.com"); // "example.com"
  * ```
+ *
+ * @group protocol
  */
 export function withoutProtocol(input: string): string {
-  return withProtocol(input, "");
+  return Split.collapseLeadingSlashes(changeProtocol(input, ""));
 }
 
 /**
- * WHATWG "special schemes" — the only schemes for which browsers normalize `\` → `/`
- * and apply host-based-URL treatment. Source of truth: WHATWG URL Living Standard §4.1.
+ * The schemes that browsers treat specially, for example by reading `\` as `/`. They come from the
+ * WHATWG URL Standard.
  *
- * @group utils
+ * @group protocol
  */
-export const SPECIAL_SCHEMES: ReadonlySet<string> = new Set([
-  "http",
-  "https",
-  "ws",
-  "wss",
-  "ftp",
-  "file",
-]);
+export const SPECIAL_SCHEMES: ReadonlySet<string> = new Set([...Split.WEB_SCHEMES, "file"]);
 
 export function isSpecialScheme<const S extends string>(scheme: S): IsSpecialScheme<S>;
 export function isSpecialScheme(scheme?: string): boolean;
 /**
- * Returns true if the given protocol/scheme is a WHATWG "special scheme".
+ * Checks if a scheme is in `SPECIAL_SCHEMES`. Its colon is optional.
  *
- * @group utils
+ * @example
+ *
+ * ```js
+ * isSpecialScheme("https:"); // true
+ * isSpecialScheme("mailto"); // false
+ * ```
+ *
+ * @group protocol
  */
-export function isSpecialScheme(scheme?: string): boolean {
-  if (scheme === undefined || scheme === "") {
-    return false;
-  }
+export function isSpecialScheme(scheme = ""): boolean {
   return SPECIAL_SCHEMES.has(scheme.toLowerCase().replace(/:$/u, ""));
 }

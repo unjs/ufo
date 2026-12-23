@@ -13,83 +13,46 @@ Docs are local at `node_modules/vite-plus/docs` or online at <https://viteplus.d
 ## Review Checklist
 
 - [ ] Run `vp install` after pulling remote changes and before getting started.
-- [ ] Run `vp check` and `vp test` to format, lint, type check and test changes.
-- [ ] Check if there are `vite.config.ts` tasks or `package.json` scripts necessary for validation, run via `vp run <script>`.
+- [ ] Run `vp run test`: format, lint, types, knip, tests and coverage.
 - [ ] If setup, runtime, or package-manager behavior looks wrong, run `vp env doctor` and include its output when asking for help.
 
 <!--VITE PLUS END-->
 
-## Repo layout
+## Layout
 
-- `src/` — library source. Barrel export from `src/index.ts`; core
-  parsers in `src/parse.ts`; functional URL utilities in
-  `src/utils.ts`; query helpers in `src/query.ts`; vendored punycode
-  in `src/punycode.ts`.
-- `tests/` — Vitest suites. Runtime tests: `tests/*.test.ts`. Type
-  tests: `tests/types.test-d.ts` (run by `vp test run --typecheck`).
-  WPT fixture: `tests/fixture/urltestdata.json`.
-- `dist/` — build output. Do NOT commit changes here; `vp pack`
-  regenerates on `pnpm build`.
-- `scripts/` — repo scripts. Currently:
-  `check-no-runtime-deps.ts` (run via
-  `node --experimental-strip-types`).
+| Path | Content |
+| --- | --- |
+| `src/index.ts` | the only entry; re-exports flat names |
+| `src/parse.ts`, `src/query.ts`, `src/encoding.ts` | parse, query strings, percent-encoding |
+| `src/utils/*.ts` | functions that change, join, compare or check a URL |
+| `src/schema.ts`, `src/codec.ts`, `src/errors.ts`, `src/to-url.ts` | the Effect side: schemas, codec, tagged errors, platform `URL` |
+| `src/_*.ts` | internal. `_split.ts` cuts a URL into parts, and every other module uses it |
+| `src/_types.ts` | the same rules at the type level |
+| `docs/adr/0001-effect-first-v4.md` | why the API is what it is. Read it before you change a public type or an error |
+| `docs/api.md` | generated from JSDoc by `vp run build:docs` |
+| `.agents/traits/`, `tools/oxlint/` | Effect style rules, and the lint plugins that enforce them (vendored) |
 
-## Hot files (understand these before proposing changes)
+## Rules
 
-- `src/utils.ts` — largest module; functional URL builders
-  (`joinURL`, `withBase`, `withQuery`, `withFragment`, etc.).
-  Many hot paths.
-- `src/parse.ts` — `parseURL`, `parsePath`, `parseHost`,
-  `parseAuth`, `stringifyParsedURL`. Interacts closely with
-  `src/utils.ts`.
-- `src/_types.ts` — the type-level fold utilities
-  (`AllStringLiteral`, `Refine`, `FoldJoin`, `QueryParts`, etc.).
-  Every literal-preserving overload depends on this file. Read
-  before touching return types.
+- **A literal type is never wrong.** Change a function and its type in `_types.ts` together, and add a case to `tests/types-runtime.test.ts`. If the type cannot be exact, make it wide.
+- **Pure functions return plain values.** Failure is a `Result` with a `Schema.TaggedError`; absence is an `Option`. No `Effect`, service or layer for synchronous work.
+- **No `new URL()` in `src/`.** Only `toURL` makes one, through `effect/http/Url`.
+- **No platform globals.** The library runs in browsers, workers, Node.js 22+, Deno and Bun. `tsconfig.json` has no Node types on purpose.
+- **Fix the code before you disable a lint rule.** A disable needs a reason next to it.
+- Conventional Commits.
 
-## Coding style
-
-- **Zero runtime dependencies.** Enforced by
-  `scripts/check-no-runtime-deps.ts`. Do not add to
-  `"dependencies"`. Dev-only tools go in `"devDependencies"`.
-- **No DOM assumptions.** `better-ufo` runs in Node, browsers,
-  workers, edge runtimes, Deno, Bun.
-- **Node floor: `>=22.0.0`.** Node 20 is EOL (2026-04) and is not
-  tested. Do not add branches that depend on features newer than
-  Node 22 without gating them behind a feature-detection.
-- **No implicit `new URL()`.** `better-ufo`'s value proposition is a
-  functional, WHATWG-adjacent API distinct from the WHATWG `URL`
-  class. Use `parseURL` / `stringifyParsedURL`. The deprecated `$URL`
-  class is the sole exception — it implements the `URL` interface.
-- **Formatting**: Oxfmt (Prettier-compat) via `vp fmt --write`. Linting
-  via Oxlint through `vp lint` / `vp check --fix`.
-
-## Verification commands
+## Commands
 
 ```bash
-vp install          # sync deps (delegates to pnpm)
-vp check            # oxlint + oxfmt in one pass
-vp test run         # vitest one-shot
-vp test run --typecheck  # + type-level tests
-pnpm test           # full quality gate: zero-deps + check + typecheck
-vp pack             # ESM only: index.js + index.d.ts + attw + publint
-pnpm build          # alias for `vp pack`
-pnpm build:docs     # regenerate README via automd
-pnpm knip           # find unused files/exports/deps
+vp run test     # the full gate, also run by the commit hook and CI
+vp run fix      # docs/api.md, lint fixes, format
+vp run build    # dist/, checked by attw and publint
 ```
 
 ## Gotchas
 
-- **`automd` rewrites `README.md`** on `pnpm build:docs` and
-  `pnpm prepack`, and via `.github/workflows/autofix.yml`. Local
-  `vp pack` does not touch `README.md`.
-- **Package manager is `pnpm@11.10.0`** (pinned exactly — corepack
-  requires an exact version). Do not run `npm install` or `yarn`.
-- **`vite` is aliased** — `vite: npm:@voidzero-dev/vite-plus-core` in
-  `pnpm-workspace.yaml#catalog`. Do not "fix" it back to upstream vite.
-- **Conventional commits.** Match `git log --format=%s | head`.
-- **Upstream vs fork.** This is `better-ufo`, a fork of `unjs/ufo`.
-  Historical PR / issue references in comments
-  (`unjs/ufo#237`, etc.) intentionally point to upstream. Only
-  rewrite those when the referenced work is now closed or when it
-  has migrated.
+- `vp install` runs `prepare`, which patches `typescript`, `tsrs` and Oxlint with the Effect rules (`@effect/tsgo`). After `--ignore-scripts` those rules do not exist.
+- Vite+ type-checks and lints on `tsrs`. The override in `pnpm-workspace.yaml` holds it at a version that `@effect/tsgo` supports, so update both together.
+- `vite` is an alias of `@voidzero-dev/vite-plus-core`. Leave it.
+- Use pnpm through `vp`, never npm or yarn.
+- `unjs/ufo#237` and similar references point to the upstream project on purpose.

@@ -1,181 +1,182 @@
-import { encodeParam } from "../encoding";
-import type { ExactPathParameters, PathParametersFor, WithPathParametersResult } from "../_types";
+import { Option, Record, Result } from "effect";
 
-/**
- * Options for {@link withPathParameters}.
- */
+import * as Segments from "../_segments";
+import * as Split from "../_split";
+import type {
+  ExactPathParameters,
+  PathParametersFor,
+  WithPathParametersError,
+  WithPathParametersResult,
+} from "../_types";
+import * as Encoding from "../encoding";
+import * as Errors from "../errors";
+
 export interface WithPathParametersOptions {
+  /** The text before and after a placeholder name. The default is `["{", "}"]`. */
+  delimiters?: readonly [open: string, close: string];
   /**
-   * Delimiter pair marking a placeholder. Both strings must be non-empty and
-   * distinct; the first capture between them is the placeholder name looked
-   * up in `parameters`.
-   *
-   * The scanner is linear-time (`indexOf`-based) and safe against
-   * pathological input regardless of delimiter shape.
-   *
-   * Default: `["{", "}"]` (mustache-single-brace: `{name}`).
-   *
-   * Common alternatives: `["{{", "}}"]` (mustache-double-brace).
+   * What to do with a placeholder that has no value: `"Leave"` it in the path (the default), `"Fail"`
+   * with `MissingPathParameter`, or write an `"Empty"` text.
    */
-  delimiters?: readonly [string, string];
-  /**
-   * How to handle a placeholder whose name is not present in `parameters`.
-   *
-   * - `"leave"` (default) — placeholder is left in the output verbatim.
-   * - `"throw"` — throw a `TypeError` naming the missing placeholder.
-   * - `"empty"` — replace with the empty string.
-   */
-  onMissing?: "leave" | "throw" | "empty";
+  onMissing?: "Leave" | "Fail" | "Empty";
 }
 
-function resolveKey(
-  key: string,
-  parameters: Record<string, string | number>,
-  onMissing: "leave" | "throw" | "empty",
-): string | undefined {
-  if (Object.hasOwn(parameters, key)) {
-    const raw = parameters[key];
-    return raw === undefined ? undefined : encodeParam(typeof raw === "number" ? String(raw) : raw);
-  }
-  switch (onMissing) {
-    case "throw": {
-      throw new TypeError(`withPathParameters: missing value for placeholder "${key}".`);
-    }
-    case "empty": {
-      return "";
-    }
-    // oxlint-disable-next-line unicorn/no-useless-switch-case -- fall-through matches upstream unjs/ufo and satisfies switch-exhaustiveness-check
-    case "leave":
-    default: {
-      return undefined;
-    }
-  }
+type Parameters = Readonly<Record<string, string | number>>;
+
+interface Placeholder {
+  /** The template text between the previous placeholder and this one. */
+  readonly before: string;
+  readonly name: string;
+  /** The placeholder with its delimiters. */
+  readonly raw: string;
 }
 
-/**
- * Linear-time delimiter scanner. Runtime is O(n) in the template length,
- * regardless of delimiter shape — no regex is ever executed on the input,
- * so the routine is safe against ReDoS by construction (closes the
- * `js/polynomial-redos` CodeQL alert that previously fired against the
- * removed `RegExp`-based `interpolate` sink).
- */
-function replaceWithDelimiters(
-  template: string,
-  parameters: Record<string, string | number>,
-  scanner: { open: string; close: string; onMissing: "leave" | "throw" | "empty" },
-): string {
-  const { open, close, onMissing } = scanner;
-  const openLen = open.length;
-  const closeLen = close.length;
-  const minInner = 1;
-  let result = "";
-  let i = 0;
-  const { length } = template;
-  while (i < length) {
-    const openAt = template.indexOf(open, i);
-    if (openAt === -1) {
-      result += template.slice(i);
-      break;
-    }
-    const closeAt = template.indexOf(close, openAt + openLen + minInner);
+/** Finds the placeholders without a regex, so the time is linear for any delimiters. */
+const scanTemplate = (template: string, open: string, close: string) => {
+  const placeholders: Placeholder[] = [];
+  let position = 0;
+
+  while (position < template.length) {
+    const openAt = template.indexOf(open, position);
+    const closeAt = openAt === -1 ? -1 : template.indexOf(close, openAt + open.length + 1);
+
     if (closeAt === -1) {
-      result += template.slice(i);
       break;
     }
-    result += template.slice(i, openAt);
-    const match = template.slice(openAt, closeAt + closeLen);
-    const key = template.slice(openAt + openLen, closeAt).trim();
-    const sub = resolveKey(key, parameters, onMissing);
-    result += sub ?? match;
-    i = closeAt + closeLen;
+
+    const next = closeAt + close.length;
+
+    placeholders.push({
+      before: template.slice(position, openAt),
+      name: template.slice(openAt + open.length, closeAt).trim(),
+      raw: template.slice(openAt, next),
+    });
+
+    position = next;
   }
-  return result;
-}
+
+  return { placeholders, rest: template.slice(position) };
+};
+
+/** What decides where a URL leads, apart from the text of its segments. */
+const routeOf = (url: string) => {
+  const text = Split.stripNoise(url);
+  const scheme = Split.schemeOf(text);
+  const afterScheme = text.slice(scheme.length);
+  const slashes = Split.countAuthoritySlashes(scheme === "" ? "" : "http:", afterScheme);
+  const [authority] = Split.splitAt(slashes === 0 ? "" : afterScheme.slice(slashes), /[/\\?#]/u);
+
+  return {
+    dotSegments: Segments.countDotSegments(url),
+    schemes: scheme === "" ? 0 : 1,
+    slashes,
+    userinfos: authority.split("@").length,
+  };
+};
+
+/** `true` when the values added a dot segment, a scheme or a host that plain values do not add. */
+const changesRoute = (path: string, plainPath: string): boolean => {
+  const route = routeOf(path);
+  const plain = routeOf(plainPath);
+
+  return (
+    route.dotSegments > plain.dotSegments ||
+    route.schemes > plain.schemes ||
+    route.slashes > plain.slashes ||
+    route.userinfos > plain.userinfos
+  );
+};
 
 export function withPathParameters<
   const Template extends string,
-  const Parameters extends PathParametersFor<Template>,
+  const Values extends PathParametersFor<Template>,
 >(
   template: Template,
-  parameters: ExactPathParameters<Template, Parameters>,
-  options?: undefined,
-): WithPathParametersResult<Template, Parameters>;
+  parameters: ExactPathParameters<Template, Values>
+): WithPathParametersResult<Template, Values>;
 export function withPathParameters<
   const Template extends string,
   const Options extends WithPathParametersOptions,
-  const Parameters extends PathParametersFor<Template, Options>,
+  const Values extends PathParametersFor<Template, Options>,
 >(
   template: Template,
-  parameters: ExactPathParameters<Template, Parameters, Options>,
-  options: Options,
-): WithPathParametersResult<Template, Parameters, Options>;
-/**
- * Fallback for explicit runtime-tolerant `onMissing` modes: when the caller
- * opts in via `onMissing: "leave" | "empty"`, missing template keys are
- * accepted at compile time and the result widens to `string`. Callers who
- * omit options or set `onMissing: "throw"` still hit the strict overloads.
- */
-export function withPathParameters(
+  parameters: ExactPathParameters<Template, Values, Options>,
+  options: Options
+): WithPathParametersResult<Template, Values, Options>;
+export function withPathParameters<
+  const Options extends WithPathParametersOptions & { onMissing: "Empty" | "Leave" },
+>(
   template: string,
-  parameters: Record<string, string | number>,
-  options: WithPathParametersOptions & { onMissing: "empty" | "leave" },
-): string;
+  parameters: Parameters,
+  options: Options
+): Result.Result<string, WithPathParametersError<Options>>;
 /**
- * Substitutes path-parameter placeholders in a URL template with values
- * from a parameters object. Values are percent-encoded via `encodeParam`
- * (which also encodes `/`, so a placeholder occupies exactly one path
- * segment).
+ * Fills the placeholders of a path template. Each value is encoded, so it stays inside its segment.
  *
- * The template is scanned linearly for `{name}` placeholders — no regex
- * is executed on the input, so the routine is O(n) and safe against
- * ReDoS. Callers who need a different delimiter pair should pass
- * `options.delimiters`, which shares the same linear-time scanner.
- *
- * **Breaking change in v3.0.0:** the deprecated `options.interpolate`
- * regex option has been REMOVED (it executed a caller-supplied `RegExp`
- * on library input and could not be made ReDoS-safe synchronously). Use
- * `options.delimiters` for any non-`{name}` placeholder syntax; the
- * common `{{name}}` case is `{ delimiters: ["{{", "}}"] }`.
+ * A value that makes a segment `.` or `..`, or that adds a host or a scheme, fails with
+ * `PathTraversal`, because a browser would leave the path of the template. The other errors depend
+ * on the options.
  *
  * @example
- * ```js
- * withPathParameters("/api/users/{userId}", { userId: "abc" });
- * // → "/api/users/abc"
  *
- * withPathParameters(
- *   "/api/users/{{userId}}",
- *   { userId: "abc" },
- *   { delimiters: ["{{", "}}"] },
- * );
- * // → "/api/users/abc"
+ * ```js
+ * withPathParameters("/users/{id}", { id: "a/b" }); // Result.succeed("/users/a%2Fb")
+ * withPathParameters("/users/{id}/posts", { id: ".." }); // fails with PathTraversal
+ *
+ * withPathParameters("/users/:id:", { id: 1 }, { delimiters: [":", ":"] });
+ * // fails with InvalidDelimiters, because both are the same
  * ```
  *
- * Closes upstream unjs/ufo#243.
- *
- * @param template - The URL template string with placeholders.
- * @param parameters - An object mapping placeholder names to values.
- * @param [options] - Options controlling placeholder syntax and missing-key behaviour.
- * @returns The URL string with all placeholders substituted.
- * @group utils
+ * @group paths
  */
 export function withPathParameters(
   template: string,
-  parameters: Record<string, string | number>,
-  options: WithPathParametersOptions = {},
-): string {
-  const { delimiters, onMissing = "leave" } = options;
-  const [open, close] = delimiters ?? ["{", "}"];
+  parameters: Parameters,
+  { delimiters = ["{", "}"], onMissing = "Leave" }: WithPathParametersOptions = {}
+): Result.Result<
+  string,
+  Errors.InvalidDelimiters | Errors.MissingPathParameter | Errors.PathTraversal
+> {
+  const [open, close] = delimiters;
+
   if (open === "" || close === "") {
-    throw new TypeError(
-      `withPathParameters: options.delimiters entries must be non-empty ` +
-        `(got [${JSON.stringify(open)}, ${JSON.stringify(close)}]).`,
-    );
+    return Result.fail(new Errors.InvalidDelimiters({ close, open, reason: "Empty" }));
   }
+
   if (open === close) {
-    throw new TypeError(
-      `withPathParameters: options.delimiters entries must be distinct ` +
-        `(got [${JSON.stringify(open)}, ${JSON.stringify(close)}]).`,
-    );
+    return Result.fail(new Errors.InvalidDelimiters({ close, open, reason: "Identical" }));
   }
-  return replaceWithDelimiters(template, parameters, { close, onMissing, open });
+
+  const { placeholders, rest } = scanTemplate(template, open, close);
+
+  // Only own keys are read, so a template cannot reach the prototype.
+  const valueOf = (name: string): Option.Option<string | number> =>
+    Record.get(parameters, name).pipe(Option.flatMap(Option.fromUndefinedOr));
+
+  const missing = placeholders.find(({ name }) => Option.isNone(valueOf(name)));
+
+  if (onMissing === "Fail" && missing !== undefined) {
+    return Result.fail(new Errors.MissingPathParameter({ parameter: missing.name, template }));
+  }
+
+  const fill = (write: (value: string | number) => string): string =>
+    placeholders
+      .map(
+        ({ before, name, raw }) =>
+          before +
+          valueOf(name).pipe(
+            Option.orElse(() => (onMissing === "Empty" ? Option.some("") : Option.none())),
+            Option.match({ onNone: () => raw, onSome: write })
+          )
+      )
+      .join("") + rest;
+
+  const path = fill(Encoding.encodeParam);
+
+  return changesRoute(
+    path,
+    fill(() => "xx")
+  )
+    ? Result.fail(new Errors.PathTraversal({ path, template }))
+    : Result.succeed(path);
 }

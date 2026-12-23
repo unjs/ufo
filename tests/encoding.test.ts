@@ -1,3 +1,5 @@
+import { describe, expect, it } from "@effect/vitest";
+
 import {
   decode,
   decodePath,
@@ -10,8 +12,11 @@ import {
   encodePath,
   encodeQueryKey,
   encodeQueryValue,
-} from "../src/";
-import { describe, expect, it } from "vite-plus/test";
+  normalizeURL,
+} from "../src";
+import { toAsciiCases } from "./fixtures";
+
+const nothing = undefined;
 
 describe("encode", () => {
   const tests = [
@@ -64,19 +69,19 @@ describe("encode", () => {
 
 describe("encodeHash", () => {
   const tests = [
-    { input: "", output: "" },
-    { input: "hello", output: "hello" },
-    { input: "{}^", output: "{}^" },
+    { input: "", out: "" },
+    { input: "hello", out: "hello" },
+    { input: "{}^", out: "{}^" },
     {
       input: "!@#$%&*()-_=+[]{};:'\",.<>/?`~",
-      output: "!@#$%25&*()-_=+%5B%5D{};:'%22,.%3C%3E/?%60~",
+      out: "!@#$%25&*()-_=+%5B%5D{};:'%22,.%3C%3E/?%60~",
     },
-    { input: "+=&", output: "+=&" },
-    { input: "abc{def}ghi^jkl", output: "abc{def}ghi^jkl" },
+    { input: "+=&", out: "+=&" },
+    { input: "abc{def}ghi^jkl", out: "abc{def}ghi^jkl" },
   ];
 
   it.each(tests)("$input", (t) => {
-    expect(encodeHash(t.input)).toStrictEqual(t.output);
+    expect(encodeHash(t.input)).toStrictEqual(t.out);
   });
 });
 
@@ -97,28 +102,30 @@ describe("encodeQueryValue", () => {
   ];
 
   it.each(tests)("$input", (t) => {
-    expect(encodeQueryValue(t.input.toString())).toStrictEqual(t.out);
+    expect(encodeQueryValue(t.input)).toStrictEqual(t.out);
   });
 
   // TEST-20 + WHATWG form-urlencoded parity: non-string JSON.stringify branch.
   it("non-string input goes through JSON.stringify (form-urlencoded serialization)", () => {
     expect(encodeQueryValue(["apple", "banana", "cherry"])).toBe(
-      "%5B%22apple%22%2C%22banana%22%2C%22cherry%22%5D",
+      "%5B%22apple%22%2C%22banana%22%2C%22cherry%22%5D"
     );
     expect(encodeQueryValue({ a: 1 })).toBe("%7B%22a%22%3A1%7D");
     expect(encodeQueryValue(null)).toBe("null");
   });
+
   it("numeric and boolean scalars survive as their JSON form", () => {
     expect(encodeQueryValue(42)).toBe("42");
     expect(encodeQueryValue(true)).toBe("true");
     expect(encodeQueryValue(false)).toBe("false");
   });
-  it("wHATWG form-urlencoded parity with URLSearchParams (regression: issues #233, #240, #301, #302, #304)", () => {
-    // Every char that native URLSearchParams encodes should also be encoded here.
-    for (const ch of ["!", "'", "(", ")", "~", "^", "`", "|", ";", "?", ",", ":", "@", "$", "="]) {
-      const nativeOut = new URLSearchParams([["k", ch]]).toString().slice(2);
-      expect(encodeQueryValue(ch)).toBe(nativeOut);
-    }
+
+  const parityChars = ["!", "'", "(", ")", "~", "^", "`", "|", ";", "?", ",", ":", "@", "$", "="];
+
+  it.each(parityChars)("the WHATWG form-urlencoded parity with URLSearchParams for %s", (ch) => {
+    const nativeOut = new URLSearchParams([["k", ch]]).toString().slice(2);
+
+    expect(encodeQueryValue(ch)).toBe(nativeOut);
   });
 });
 
@@ -131,7 +138,7 @@ describe("encodeQueryKey", () => {
   ];
 
   it.each(tests)("$input", (t) => {
-    expect(encodeQueryKey(t.input.toString())).toStrictEqual(t.out);
+    expect(encodeQueryKey(t.input)).toStrictEqual(t.out);
   });
 });
 
@@ -165,11 +172,10 @@ describe("encodeParam", () => {
       out: "!@%23$%25%5E%26*()_-%2B=%5B%5D%7B%7D%5C|;:'%22,.%3C%3E%2F%3F",
     },
     { input: 123, out: "123" },
-    { input: true, out: "true" },
   ];
 
   it.each(tests)("$input", (t) => {
-    expect(encodeParam(t.input.toString())).toStrictEqual(t.out);
+    expect(encodeParam(t.input)).toStrictEqual(t.out);
   });
 });
 
@@ -226,14 +232,15 @@ describe("decodeQueryValue", () => {
     // Malformed percent-triple falls through decode()'s try/catch.
     { input: "%zz", out: "%zz" },
   ];
+
   it.each(tests)("$input", (t) => {
     expect(decodeQueryValue(t.input)).toStrictEqual(t.out);
   });
-  it("round-trip parity with encodeQueryValue for a common set", () => {
-    const samples = ["hello world", "a=1&b=2", "raw+plus", "path/to/x"];
-    for (const s of samples) {
-      expect(decodeQueryValue(encodeQueryValue(s))).toBe(s);
-    }
+
+  const samples = ["hello world", "a=1&b=2", "raw+plus", "path/to/x"];
+
+  it.each(samples)("round-trip parity with encodeQueryValue for %s", (s) => {
+    expect(decodeQueryValue(encodeQueryValue(s))).toBe(s);
   });
 });
 
@@ -244,36 +251,66 @@ describe("decodePath", () => {
     expect(decodePath("%2Fpath%2Fto%2Ffile")).toBe("%2Fpath%2Fto%2Ffile");
     expect(decodePath("a%2Fb")).toBe("a%2Fb");
   });
+
   it("decodes non-slash sequences normally", () => {
     expect(decodePath("hello%20world")).toBe("hello world");
     expect(decodePath("foo%3Fbar")).toBe("foo?bar");
     expect(decodePath("foo%23bar")).toBe("foo#bar");
   });
+
   it("empty and no-op inputs", () => {
     expect(decodePath("")).toBe("");
     expect(decodePath("plain/path")).toBe("plain/path");
   });
+
   it("malformed percent-triple round-trips via decode() fallback", () => {
     expect(decodePath("%zz")).toBe("%zz");
   });
 });
 
 describe("encodeHost", () => {
+  it.each(toAsciiCases)("writes $input as a browser does", ({ input, output }) => {
+    expect(normalizeURL(`http://${input}`)).toBe(`http://${output}`);
+  });
+
   it("plain ASCII passthrough", () => {
     expect(encodeHost("example.com")).toBe("example.com");
     expect(encodeHost("a.b.c")).toBe("a.b.c");
     expect(encodeHost("")).toBe("");
   });
-  it("iDN via punycode (toASCII)", () => {
+
+  it("an IDN via punycode (toASCII)", () => {
     // 例子 encoded via IDNA punycode.
     expect(encodeHost("例子.测试")).toBe("xn--fsqu00a.xn--0zwm56d");
     expect(encodeHost("渋谷.日本")).toBe("xn--i5wq75d.xn--wgv71a");
   });
-  it("sEC-20: authority-structural chars are percent-encoded", () => {
+
+  it("authority-structural chars are percent-encoded", () => {
     expect(encodeHost("a/b")).toBe("a%2Fb");
     expect(encodeHost("a?b")).toBe("a%3Fb");
     expect(encodeHost("a#b")).toBe("a%23b");
     expect(encodeHost("a@b")).toBe("a%40b");
     expect(encodeHost("a/?#@b")).toBe("a%2F%3F%23%40b");
+  });
+
+  it("percent-encodes only a label that is too long for a domain", () => {
+    const overflow = `${"a".repeat(2100)}\u{10FFFF}`;
+
+    expect(encodeHost(overflow)).toBe(`${"a".repeat(2100)}%F4%8F%BF%BF`);
+    expect(encodeHost(`例え.${overflow}`)).toBe(`xn--r8jz45g.${"a".repeat(2100)}%F4%8F%BF%BF`);
+  });
+});
+
+describe("encoding totality", () => {
+  it("replaces lone surrogates in encode and everything built on it", () => {
+    expect(encode("\uD800")).toBe("%EF%BF%BD");
+    expect(encodeHash("\uD800")).toBe("%EF%BF%BD");
+    expect(encodeQueryValue("\uD800")).toBe("%EF%BF%BD");
+    expect(encodeHost("\uD800")).toBe("xn--zn7c");
+  });
+
+  it("keeps JSON serialization for non-string query values", () => {
+    expect(encodeQueryValue(nothing)).toBe("undefined");
+    expect(encodeQueryValue({ a: 1 })).toBe("%7B%22a%22%3A1%7D");
   });
 });

@@ -13,8 +13,8 @@ body:
     id: version
     attributes:
       label: better-ufo version
-      description: Output of `npm ls better-ufo` or the version pinned in your package.json.
-      placeholder: e.g. 1.6.4-fork.0
+      description: The version in your package.json, and the version of `effect`.
+      placeholder: e.g. better-ufo 4.0.0, effect 4.2.1
     validations:
       required: true
 
@@ -22,7 +22,7 @@ body:
     id: node
     attributes:
       label: Node.js version
-      placeholder: e.g. 22.0.0
+      placeholder: e.g. 26.15.1
     validations:
       required: true
 

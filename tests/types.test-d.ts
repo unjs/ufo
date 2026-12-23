@@ -1,4 +1,5 @@
-import { describe, expectTypeOf, it } from "vite-plus/test";
+import { describe, expectTypeOf, it } from "@effect/vitest";
+import type { Option, Result } from "effect";
 
 import {
   cleanDoubleSlashes,
@@ -15,7 +16,6 @@ import {
   encodeQueryKey,
   encodeQueryValue,
   filterQuery,
-  getQuery,
   hasLeadingSlash,
   hasProtocol,
   hasTrailingSlash,
@@ -63,12 +63,15 @@ import type {
   ExactPathParameters,
   ExtractPathParameters,
   HasProtocolOptions,
+  InvalidDelimiters,
+  InvalidPort,
+  MissingPathParameter,
   ParsedAuth,
   ParsedHost,
   ParsedPath,
   ParsedURL,
-  ParsedURLBase,
   PathParametersFor,
+  PathTraversal,
   WithPathParametersOptions,
   WithPathParametersResult,
 } from "../src";
@@ -76,23 +79,26 @@ import type { StringifyParsedURLResult } from "../src/_types";
 
 // A genuinely-dynamic string: refinements must degrade to the base type here.
 declare const dyn: string;
+
+declare const dynamicQuery: Record<string, string>;
+
+declare const nullOrBar: "bar" | null;
+
+declare const emptyOrBar: "" | "bar";
+
+declare const wideBoolean: boolean;
+declare const undefinedOrBar: "bar" | undefined;
+
+declare const optionalOnMissingOptions: { onMissing?: "Empty" };
+
 // A genuinely-wide number: parameter values must degrade to string here.
 declare const wideN: number;
+
 // A union literal used to prove union-distributive predicates handle
 // Any-member semantics correctly in joinRelativeURL widening.
 declare const maybeScheme: "a" | "http:";
 
 describe("query", () => {
-  it("getQuery generic type support", () => {
-    const result = getQuery<{ foo: string }>("http://foo.com/?foo=bar");
-    expectTypeOf(result).toEqualTypeOf<{ foo: string }>();
-  });
-
-  it("parseQuery generic type support", () => {
-    const result = parseQuery<{ foo: string }>("http://foo.com/?foo=bar");
-    expectTypeOf(result).toEqualTypeOf<{ foo: string }>();
-  });
-
   it("parseQuery strips a leading `?` before scanning keys", () => {
     // Runtime `parseQuery` normalizes leading `?` off; the type must too or
     // The key becomes `"?foo"` instead of `"foo"`.
@@ -113,20 +119,22 @@ describe("query", () => {
   it("stringifyQuery encodes single-key values exactly", () => {
     // Space -> `+` per encodeQueryValue.
     expectTypeOf(
-      stringifyQuery({ email: "some email.com" }),
+      stringifyQuery({ email: "some email.com" })
     ).toEqualTypeOf<"email=some+email.com">();
     // Structural characters percent-encode.
     expectTypeOf(
-      stringifyQuery({ redirect: "https://x.io/a?b=1" }),
+      stringifyQuery({ redirect: "https://x.io/a?b=1" })
     ).toEqualTypeOf<"redirect=https%3A%2F%2Fx.io%2Fa%3Fb%3D1">();
     // Single-key tuple array expands to repeated key=value pairs.
     expectTypeOf(stringifyQuery({ tags: ["a", "b"] })).toEqualTypeOf<"tags=a&tags=b">();
     // Dynamic object keeps base type — object key order is the boundary.
-    expectTypeOf(stringifyQuery({} as Record<string, string>)).toEqualTypeOf<string>();
+    expectTypeOf(stringifyQuery(dynamicQuery)).toEqualTypeOf<string>();
+
     // Optional / union-valued field on a multi-key object widens: one branch
     // Emits the key, the other drops it, producing tuples of mixed length.
     // Detector fires on the ≥2-part branch, so the whole result widens.
     const optionalUnion: "1" | undefined = "1";
+
     expectTypeOf(stringifyQuery({ a: optionalUnion, b: "2" })).toEqualTypeOf<string>();
   });
 
@@ -138,27 +146,25 @@ describe("query", () => {
     expectTypeOf(encodeQueryItem("tags", ["a", "b"])).toEqualTypeOf<"tags=a&tags=b">();
     // Encoded key/value survives exactly.
     expectTypeOf(
-      encodeQueryItem("email", "some email.com"),
+      encodeQueryItem("email", "some email.com")
     ).toEqualTypeOf<"email=some+email.com">();
   });
 
   it("stringifyQuery distributes scalar dispatch over unions", () => {
     // `null | "bar"` -> emits either `key=` or `key=bar`.
-    expectTypeOf(encodeQueryItem("foo", "bar" as null | "bar")).toEqualTypeOf<"foo=" | "foo=bar">();
+    expectTypeOf(encodeQueryItem("foo", nullOrBar)).toEqualTypeOf<"foo=" | "foo=bar">();
     // `"" | "bar"` -> emits either `key=` or `key=bar`.
-    expectTypeOf(encodeQueryItem("foo", "bar" as "" | "bar")).toEqualTypeOf<"foo=" | "foo=bar">();
+    expectTypeOf(encodeQueryItem("foo", emptyOrBar)).toEqualTypeOf<"foo=" | "foo=bar">();
     // `undefined | "bar"` at the top level: undefined is dropped, "bar" encodes.
-    expectTypeOf(encodeQueryItem("foo", "bar" as undefined | "bar")).toEqualTypeOf<
-      "" | "foo=bar"
-    >();
+    expectTypeOf(encodeQueryItem("foo", undefinedOrBar)).toEqualTypeOf<"" | "foo=bar">();
   });
 
   it("withQuery computes the exact resulting URL for single-part clean bases", () => {
-    // Existing query -> degrade to string (merge is not modelled)
-    expectTypeOf(withQuery("/foo?x=1", { a: "1" })).toEqualTypeOf<string>();
+    // Existing query keeps its order and stays exact.
+    expectTypeOf(withQuery("/foo?x=1", { a: "1" })).toEqualTypeOf<"/foo?x=1&a=1">();
     // Value needing encoding -> degrade
     expectTypeOf(
-      withQuery("/", { email: "some email.com" }),
+      withQuery("/", { email: "some email.com" })
     ).toEqualTypeOf<"/?email=some+email.com">();
     // 2+ emitted parts degrade — see stringifyQuery test above for rationale.
     expectTypeOf(withQuery("/foo", { a: "1", b: "2" })).toEqualTypeOf<string>();
@@ -166,7 +172,7 @@ describe("query", () => {
       withQuery("https://api.myanimelist.net/v2/user/@me/animelist/", {
         a: "323",
         b: "asdf",
-      }),
+      })
     ).toEqualTypeOf<string>();
   });
 });
@@ -188,8 +194,15 @@ describe("slash transforms", () => {
   it("dynamic input keeps base type", () => {
     expectTypeOf(withLeadingSlash(dyn)).toEqualTypeOf<string>();
     expectTypeOf(withTrailingSlash(dyn)).toEqualTypeOf<string>();
-    // Second-arg variant is never refined
-    expectTypeOf(withTrailingSlash("/a", true)).toEqualTypeOf<string>();
+  });
+
+  it("the second argument keeps the query and fragment", () => {
+    expectTypeOf(withTrailingSlash("/a?b=/", true)).toEqualTypeOf<"/a/?b=/">();
+    expectTypeOf(withTrailingSlash("#a", true)).toEqualTypeOf<"#a">();
+    expectTypeOf(withoutTrailingSlash("/a/#b", true)).toEqualTypeOf<"/a#b">();
+    expectTypeOf(withoutTrailingSlash("/?b", true)).toEqualTypeOf<"/?b">();
+    expectTypeOf(hasTrailingSlash("/a/?b", true)).toEqualTypeOf<true>();
+    expectTypeOf(withTrailingSlash("/a", wideBoolean)).toEqualTypeOf<string>();
   });
 });
 
@@ -230,7 +243,7 @@ describe("fragment / host transforms", () => {
     expectTypeOf(withFragment("/foo#bar", "baz")).toEqualTypeOf<"/foo#baz">();
     expectTypeOf(withFragment("/foo", "")).toEqualTypeOf<"/foo">();
     expectTypeOf(
-      withoutFragment("http://example.com/foo?q=123#bar"),
+      withoutFragment("http://example.com/foo?q=123#bar")
     ).toEqualTypeOf<"http://example.com/foo?q=123">();
     expectTypeOf(withoutHost("http://example.com/foo?q=123#bar")).toEqualTypeOf<"/foo?q=123#bar">();
     expectTypeOf(withoutHost("http://example.com")).toEqualTypeOf<"/">();
@@ -258,57 +271,52 @@ describe("parsing", () => {
 
   it("parseURL computes the exact struct", () => {
     expectTypeOf(parseURL("http://foo.com/foo?test=123#token")).toEqualTypeOf<{
-      protocol: "http:";
-      auth: "";
-      host: "foo.com";
-      pathname: "/foo";
-      search: "?test=123";
-      hash: "#token";
+      readonly protocol: Option.Some<"http:">;
+      readonly auth: Option.None<never>;
+      readonly host: Option.Some<"foo.com">;
+      readonly pathname: "/foo";
+      readonly search: "?test=123";
+      readonly hash: "#token";
     }>();
   });
 
   it("parseURL — authority URL with credentials", () => {
     expectTypeOf(parseURL("https://u:p@x.io/a")).toEqualTypeOf<{
-      protocol: "https:";
-      auth: "u:p";
-      host: "x.io";
-      pathname: "/a";
-      search: "";
-      hash: "";
+      readonly protocol: Option.Some<"https:">;
+      readonly auth: Option.Some<"u:p">;
+      readonly host: Option.Some<"x.io">;
+      readonly pathname: "/a";
+      readonly search: "";
+      readonly hash: "";
     }>();
   });
 
   it("parseURL — protocol-relative URL exposes no private marker", () => {
     expectTypeOf(parseURL("//x.io/a")).toEqualTypeOf<{
-      protocol: "";
-      auth: "";
-      host: "x.io";
-      pathname: "/a";
-      search: "";
-      hash: "";
+      readonly protocol: Option.None<never>;
+      readonly auth: Option.None<never>;
+      readonly host: Option.Some<"x.io">;
+      readonly pathname: "/a";
+      readonly search: "";
+      readonly hash: "";
     }>();
   });
 
-  it("parseURL widens unmodeled scheme forms (underscore in scheme name)", () => {
-    // Runtime `PROTOCOL_REGEX` accepts `\w` (incl. `_`) in scheme, but our
-    // Type-level `ScanScheme` only handles ASCII alnum + `+.-`. Rather than
-    // Mis-parse `a_b://host/path` as a relative path, widen to `ParsedURLBase`.
-    expectTypeOf(parseURL("a_b://host/path")).toEqualTypeOf<ParsedURLBase>();
+  it("parseURL reads an underscore as part of a path, not of a scheme", () => {
+    expectTypeOf(parseURL("a_b://host/path").pathname).toEqualTypeOf<"a_b://host/path">();
+    expectTypeOf(parseURL("a_b://host/path").protocol).toEqualTypeOf<Option.None<never>>();
   });
 
   it("parseFilename computes the last segment", () => {
-    expectTypeOf(
-      parseFilename("http://example.com/path/to/filename.ext"),
-    ).toEqualTypeOf<"filename.ext">();
-    // CORR-22: `.hidden-file` fails the strict regex (both sides of the dot
-    // Must have at least one non-slash char), so the type must narrow to
-    // `undefined` — mirroring the runtime.
-    expectTypeOf(
-      parseFilename("/path/to/.hidden-file", { strict: true }),
-    ).toEqualTypeOf<undefined>();
-    expectTypeOf(
-      parseFilename("/path/to/filename.ext", { strict: true }),
-    ).toEqualTypeOf<"filename.ext">();
+    expectTypeOf(parseFilename("http://example.com/path/to/filename.ext")).toEqualTypeOf<
+      Option.Some<"filename.ext">
+    >();
+    expectTypeOf(parseFilename("/path/to/.hidden-file", { strict: true })).toEqualTypeOf<
+      Option.None<never>
+    >();
+    expectTypeOf(parseFilename("/path/to/filename.ext", { strict: true })).toEqualTypeOf<
+      Option.Some<"filename.ext">
+    >();
   });
 
   it("dynamic input keeps the base struct", () => {
@@ -319,58 +327,78 @@ describe("parsing", () => {
 describe("parse extras — refined", () => {
   it("parseHost splits host:port", () => {
     expectTypeOf(parseHost("example.com:8080")).toEqualTypeOf<{
-      hostname: "example.com";
-      port: "8080";
+      readonly hostname: "example.com";
+      readonly port: Option.Some<"8080">;
     }>();
   });
-  it("parseHost bare hostname → port undefined", () => {
+
+  it("parseHost bare hostname → port None", () => {
     expectTypeOf(parseHost("example.com")).toEqualTypeOf<{
-      hostname: "example.com";
-      port: undefined;
+      readonly hostname: "example.com";
+      readonly port: Option.None<never>;
     }>();
   });
+
   it("parseHost IPv6 with port", () => {
     expectTypeOf(parseHost("[::1]:8080")).toEqualTypeOf<{
-      hostname: "[::1]";
-      port: "8080";
+      readonly hostname: "[::1]";
+      readonly port: Option.Some<"8080">;
     }>();
   });
+
   it("parseHost widens for dynamic input", () => {
     expectTypeOf(parseHost(dyn)).toEqualTypeOf<ParsedHost>();
   });
+
   it("parseAuth splits user:pass", () => {
     expectTypeOf(parseAuth("user:pass")).toEqualTypeOf<{
-      password: "pass";
-      username: "user";
+      readonly password: "pass";
+      readonly username: "user";
     }>();
   });
+
   it("parseAuth bare username → empty password", () => {
-    expectTypeOf(parseAuth("user")).toEqualTypeOf<{ password: ""; username: "user" }>();
+    expectTypeOf(parseAuth("user")).toEqualTypeOf<{
+      readonly password: "";
+      readonly username: "user";
+    }>();
   });
+
   it("parseAuth widens for dynamic input", () => {
     expectTypeOf(parseAuth(dyn)).toEqualTypeOf<ParsedAuth>();
   });
+
   it("stringifyParsedURL rebuilds from literal fields", () => {
     expectTypeOf(stringifyParsedURL({ pathname: "/x" })).toEqualTypeOf<"/x">();
+
+    const parsed = parseURL("https://example.com");
+
     expectTypeOf(
-      stringifyParsedURL({ host: "example.com", protocol: "https:" }),
+      stringifyParsedURL({ host: parsed.host, protocol: parsed.protocol })
     ).toEqualTypeOf<"https://example.com">();
   });
+
   it("stringifyParsedURL widens on broad or optional string fields", () => {
-    // Partial<ParsedURL> has each field as `string | undefined` — the runtime
-    // May emit any composition, so the type MUST widen rather than collapse
-    // Toward a template subtype like `${string}//${string}...` which is a
-    // Proper subtype of `string`, not equal to it.
     expectTypeOf<StringifyParsedURLResult<Partial<ParsedURL>>>().toEqualTypeOf<string>();
   });
-  it("stringifyParsedURL widens when protocol is empty and authority is non-empty (hidden `protocolRelative` marker)", () => {
-    // `parseURL("//x.io/a")` sets a hidden `protocolRelative` symbol that
-    // `stringifyParsedURL` reads to emit `//`. The public type strips the
-    // Marker, so empty-protocol + non-empty-authority MUST widen.
-    expectTypeOf(stringifyParsedURL(parseURL("//x.io/a"))).toEqualTypeOf<string>();
-    expectTypeOf(stringifyParsedURL({ host: "x.io", pathname: "/a" })).toEqualTypeOf<string>();
+
+  it("stringifyParsedURL writes // when host or auth is Some", () => {
+    const protocolRelative = parseURL("//x.io/a");
+    const absolute = parseURL("https://x.io/a");
+
+    expectTypeOf(stringifyParsedURL(protocolRelative)).toEqualTypeOf<"//x.io/a">();
     expectTypeOf(
-      stringifyParsedURL({ host: "x.io", pathname: "/a", protocol: "https:" }),
+      stringifyParsedURL({
+        host: protocolRelative.host,
+        pathname: protocolRelative.pathname,
+      })
+    ).toEqualTypeOf<"//x.io/a">();
+    expectTypeOf(
+      stringifyParsedURL({
+        host: absolute.host,
+        pathname: absolute.pathname,
+        protocol: absolute.protocol,
+      })
     ).toEqualTypeOf<"https://x.io/a">();
   });
 });
@@ -379,24 +407,31 @@ describe("base transforms — refined", () => {
   it("withBase joins base + input for a fresh path", () => {
     expectTypeOf(withBase("/foo", "/api")).toEqualTypeOf<"/api/foo">();
   });
+
   it("withBase is identity when input already sits at base boundary", () => {
     expectTypeOf(withBase("/api/foo", "/api")).toEqualTypeOf<"/api/foo">();
   });
+
   it("withBase widens for dynamic inputs", () => {
     expectTypeOf(withBase(dyn, dyn)).toEqualTypeOf<string>();
   });
+
   it("withoutBase strips the base prefix", () => {
     expectTypeOf(withoutBase("/api/foo", "/api")).toEqualTypeOf<"/foo">();
   });
+
   it("withoutBase collapses base-only input to `/`", () => {
     expectTypeOf(withoutBase("/v2", "/v2")).toEqualTypeOf<"/">();
   });
+
   it("withoutBase preserves query at the boundary", () => {
     expectTypeOf(withoutBase("/v2?x=1", "/v2")).toEqualTypeOf<"/?x=1">();
   });
+
   it("withoutBase preserves fragment at the boundary", () => {
     expectTypeOf(withoutBase("/v2#f", "/v2")).toEqualTypeOf<"/#f">();
   });
+
   it("withoutBase widens for dynamic inputs", () => {
     expectTypeOf(withoutBase(dyn, dyn)).toEqualTypeOf<string>();
   });
@@ -407,7 +442,7 @@ describe("filterQuery — baseline", () => {
     expectTypeOf(filterQuery("https://x.io/a", () => false)).toEqualTypeOf<"https://x.io/a">();
   });
 
-  it("uRL with `?` widens — the predicate is evaluated at runtime", () => {
+  it("a URL with `?` widens — the predicate is evaluated at runtime", () => {
     expectTypeOf(filterQuery("/x?a=1", (k) => k !== "a")).toEqualTypeOf<string>();
   });
 
@@ -429,14 +464,13 @@ describe("resolve / normalize / joinRelative — baseline", () => {
   it("resolveURL: extended acceptance cases", () => {
     expectTypeOf(resolveURL("/a", "", "/")).toEqualTypeOf<"/a">();
     expectTypeOf(
-      resolveURL("https://x.io/a/", "./b", "../c"),
+      resolveURL("https://x.io/a/", "./b", "../c")
     ).toEqualTypeOf<"https://x.io/a/./b/../c">();
     expectTypeOf(resolveURL("/a", "b#h")).toEqualTypeOf<"/a/b#h">();
     expectTypeOf(resolveURL("/a#old", "#new")).toEqualTypeOf<"/a#new">();
     expectTypeOf(resolveURL("/a?x=1", "?x=2")).toEqualTypeOf<"/a?x=2">();
     expectTypeOf(resolveURL("//x.io/a", "b")).toEqualTypeOf<"//x.io/a/b">();
-    // Merged multi-key query stays broad — object key order is the boundary.
-    expectTypeOf(resolveURL("/a?x=1", "b?y=2")).toEqualTypeOf<string>();
+    expectTypeOf(resolveURL("/a?x=1", "b?y=2")).toEqualTypeOf<"/a/b?x=1&y=2">();
   });
 
   it("normalizeURL: exact for URL-safe and single-key query", () => {
@@ -462,22 +496,18 @@ describe("resolve / normalize / joinRelative — baseline", () => {
     expectTypeOf(normalizeURL("https://x.io/a%20b")).toEqualTypeOf<"https://x.io/a%20b">();
     // Query values with space encode with `+` (encodeQueryValue).
     expectTypeOf(
-      normalizeURL("https://x.io/a?q=hello world"),
+      normalizeURL("https://x.io/a?q=hello world")
     ).toEqualTypeOf<"https://x.io/a?q=hello+world">();
-    // Multi-key query stays broad (object key order is the boundary).
-    expectTypeOf(normalizeURL("https://x.io/a?q=1&b=2")).toEqualTypeOf<string>();
+    expectTypeOf(normalizeURL("https://x.io/a?q=1&b=2")).toEqualTypeOf<"https://x.io/a?q=1&b=2">();
     // Auth survives round-trip.
     expectTypeOf(normalizeURL("https://u:p@x.io/a")).toEqualTypeOf<"https://u:p@x.io/a">();
     // Opaque scheme.
     expectTypeOf(
-      normalizeURL("mailto:user@example.com"),
+      normalizeURL("mailto:user@example.com")
     ).toEqualTypeOf<"mailto:user@example.com">();
     // Protocol-relative.
     expectTypeOf(normalizeURL("//x.io/a")).toEqualTypeOf<"//x.io/a">();
-    // Special-scheme authority backslash normalization. Disable oxlint's
-    // Auto-fix that would rewrite the literal to `String.raw`, which returns
-    // Broad `string` and defeats the point of this assertion.
-    // oxlint-disable-next-line unicorn/prefer-string-raw
+    // `String.raw` would return the wide `string`.
     expectTypeOf(normalizeURL("http://x.io\\b")).toEqualTypeOf<"http://x.io/b">();
   });
 
@@ -491,28 +521,36 @@ describe("equality predicates — refined", () => {
   it("isEqual('/a','/a') is literal `true`", () => {
     expectTypeOf(isEqual("/a", "/a")).toEqualTypeOf<true>();
   });
+
   it("isEqual widens for dynamic inputs", () => {
     expectTypeOf(isEqual(dyn, dyn)).toEqualTypeOf<boolean>();
   });
+
   it("isEqual with trailingSlash:true stays exact", () => {
     expectTypeOf(isEqual("/a", "/a", { trailingSlash: true })).toEqualTypeOf<true>();
   });
+
   it("isEqual normalizes leading slash by default (matches runtime)", () => {
     // Runtime `isEqual("foo", "/foo")` prepends `/` to both via `withLeadingSlash`
     // Because `leadingSlash !== true`, then compares — result is `true`.
     expectTypeOf(isEqual("foo", "/foo")).toEqualTypeOf<true>();
   });
+
   it("isEqual with leadingSlash:true is strict (no normalization)", () => {
     expectTypeOf(isEqual("foo", "/foo", { leadingSlash: true })).toEqualTypeOf<false>();
   });
+
   it("isSamePath('/a','/a') is literal `true`", () => {
     expectTypeOf(isSamePath("/a", "/a")).toEqualTypeOf<true>();
   });
+
   it("isSamePath widens for dynamic inputs", () => {
     expectTypeOf(isSamePath(dyn, dyn)).toEqualTypeOf<boolean>();
   });
-  it("isSamePath widens for inputs containing `%` (decoding-sensitive)", () => {
-    expectTypeOf(isSamePath("/a%20b", "/a%20b")).toEqualTypeOf<boolean>();
+
+  it("isSamePath knows that an encoded slash is not a slash", () => {
+    expectTypeOf(isSamePath("/a%20b", "/a b")).toEqualTypeOf<true>();
+    expectTypeOf(isSamePath("/a%2Fb", "/a/b")).toEqualTypeOf<false>();
   });
 });
 
@@ -552,11 +590,9 @@ describe("joinRelativeURL — refined", () => {
     expectTypeOf(joinRelativeURL("./a", "b", "..")).toEqualTypeOf<"./a">();
   });
 
-  it("underflow cancels when a subsequent segment increments depth", () => {
-    // Runtime: `..` sends depth to -1, `a` brings it back to 0 → result `"a"`.
-    expectTypeOf(joinRelativeURL("..", "a")).toEqualTypeOf<"a">();
-    // Net-negative depth still emits `../` prefixes.
-    expectTypeOf(joinRelativeURL("..", "..", "a")).toEqualTypeOf<"../a">();
+  it("a `..` with nothing to remove stays", () => {
+    expectTypeOf(joinRelativeURL("..", "a")).toEqualTypeOf<"../a">();
+    expectTypeOf(joinRelativeURL("..", "..", "a")).toEqualTypeOf<"../../a">();
     expectTypeOf(joinRelativeURL("..", "..")).toEqualTypeOf<"../../">();
   });
 
@@ -575,25 +611,20 @@ describe("joinRelativeURL — refined", () => {
     expectTypeOf(joinRelativeURL("../../a/..")).toEqualTypeOf<"../../">();
   });
 
-  it("inputs containing `//` or `://` widen to string", () => {
-    // The runtime split regex + protocol guard is not modeled at the type level.
-    expectTypeOf(joinRelativeURL("http://x.io", "a")).toEqualTypeOf<string>();
-    expectTypeOf(joinRelativeURL("a", "b//c")).toEqualTypeOf<string>();
+  it("a scheme and a double slash are exact", () => {
+    expectTypeOf(joinRelativeURL("http://x.io", "a")).toEqualTypeOf<"http://x.io/a">();
+    expectTypeOf(joinRelativeURL("http://x.io", "..", "a")).toEqualTypeOf<"http://x.io/a">();
+    expectTypeOf(joinRelativeURL("a", "b//c")).toEqualTypeOf<"a/b//c">();
   });
 
-  it("parts containing `:` widen to string (protocol-sentinel branches unmodeled)", () => {
-    // Runtime skips `..` when `segments.length === 1 && hasProtocol(...)`
-    // And also merges `${prev}/${next}` after a `:/` split. Neither is
-    // Modeled at the type level; any `:` widens deliberately.
-    expectTypeOf(joinRelativeURL("http:", "..")).toEqualTypeOf<string>();
-    expectTypeOf(joinRelativeURL("http:", "..", "a")).toEqualTypeOf<string>();
-    expectTypeOf(joinRelativeURL("mailto:a@b", "c")).toEqualTypeOf<string>();
+  it("`..` never removes a scheme", () => {
+    expectTypeOf(joinRelativeURL("http:", "..")).toEqualTypeOf<"http:">();
+    expectTypeOf(joinRelativeURL("http:", "..", "a")).toEqualTypeOf<"http:a">();
+    expectTypeOf(joinRelativeURL("mailto:a@b", "c")).toEqualTypeOf<"mailto:a@b/c">();
   });
 
-  it("union literal parts widen when ANY branch contains `:` or `//`", () => {
-    // Distributive: `HasJoinRelativeUnmodeled<\"a\" | \"http:\">` = `boolean`;
-    // Any-member semantics via `true extends ...` is required.
-    expectTypeOf(joinRelativeURL(maybeScheme, "..")).toEqualTypeOf<string>();
+  it("a union of literals gives a union of results", () => {
+    expectTypeOf(joinRelativeURL(maybeScheme, "..")).toEqualTypeOf<"" | "http:">();
   });
 });
 
@@ -604,7 +635,7 @@ describe("cleanDoubleSlashes", () => {
 
   it("literal with no double slashes is identity (with or without scheme)", () => {
     expectTypeOf(
-      cleanDoubleSlashes("https://example.com/foo/bar"),
+      cleanDoubleSlashes("https://example.com/foo/bar")
     ).toEqualTypeOf<"https://example.com/foo/bar">();
     expectTypeOf(cleanDoubleSlashes("/foo/bar")).toEqualTypeOf<"/foo/bar">();
   });
@@ -616,10 +647,10 @@ describe("cleanDoubleSlashes", () => {
 
   it("scheme separator `://` survives the collapse", () => {
     expectTypeOf(
-      cleanDoubleSlashes("https://example.com//foo"),
+      cleanDoubleSlashes("https://example.com//foo")
     ).toEqualTypeOf<"https://example.com/foo">();
     expectTypeOf(
-      cleanDoubleSlashes("http://example.com/analyze//http://localhost:3000//"),
+      cleanDoubleSlashes("http://example.com/analyze//http://localhost:3000//")
     ).toEqualTypeOf<"http://example.com/analyze/http://localhost:3000/">();
   });
 
@@ -634,15 +665,19 @@ describe("isSpecialScheme — refined", () => {
   it("dynamic string degrades to boolean", () => {
     expectTypeOf(isSpecialScheme(dyn)).toEqualTypeOf<boolean>();
   });
+
   it("special scheme with trailing colon → true", () => {
     expectTypeOf(isSpecialScheme("https:")).toEqualTypeOf<true>();
   });
+
   it("special scheme, no colon, uppercase → true", () => {
     expectTypeOf(isSpecialScheme("HTTP")).toEqualTypeOf<true>();
   });
+
   it("full URL (embedded colon, not trailing) → false", () => {
     expectTypeOf(isSpecialScheme("https://example.com")).toEqualTypeOf<false>();
   });
+
   it("non-special scheme → false", () => {
     expectTypeOf(isSpecialScheme("custom:")).toEqualTypeOf<false>();
   });
@@ -652,111 +687,169 @@ describe("isScriptProtocol — refined", () => {
   it("dynamic string degrades to boolean", () => {
     expectTypeOf(isScriptProtocol(dyn)).toEqualTypeOf<boolean>();
   });
+
   it("script scheme with trailing colon → true", () => {
     expectTypeOf(isScriptProtocol("javascript:")).toEqualTypeOf<true>();
   });
+
   it("uppercase script scheme → true", () => {
     expectTypeOf(isScriptProtocol("JAVASCRIPT:")).toEqualTypeOf<true>();
   });
-  it("embedded colon (no trailing) → false (runtime parity)", () => {
-    expectTypeOf(isScriptProtocol("javascript:alert(1)")).toEqualTypeOf<false>();
+
+  it("a whole script URL → true", () => {
+    expectTypeOf(isScriptProtocol("javascript:alert(1)")).toEqualTypeOf<true>();
   });
+
   it("non-script scheme → false", () => {
     expectTypeOf(isScriptProtocol("https:")).toEqualTypeOf<false>();
   });
-  it("noisy input (leading space) degrades to boolean", () => {
-    expectTypeOf(isScriptProtocol("  javascript:")).toEqualTypeOf<boolean>();
+
+  it("leading spaces are ignored → true", () => {
+    expectTypeOf(isScriptProtocol("  javascript:")).toEqualTypeOf<true>();
   });
-  it("noisy input (embedded tab) degrades to boolean", () => {
-    expectTypeOf(isScriptProtocol("java\tscript:")).toEqualTypeOf<boolean>();
+
+  it("an embedded tab is ignored → true", () => {
+    expectTypeOf(isScriptProtocol("java\tscript:")).toEqualTypeOf<true>();
   });
 });
 
 describe("withPathParameters — refined", () => {
   it("exact literal replacement", () => {
-    expectTypeOf(
-      withPathParameters("/api/users/{userId}", { userId: "abc" }),
-    ).toEqualTypeOf<"/api/users/abc">();
+    expectTypeOf(withPathParameters("/api/users/{userId}", { userId: "abc" })).toEqualTypeOf<
+      Result.Result<"/api/users/abc">
+    >();
   });
+
   it("literal number parameter is stringified", () => {
-    expectTypeOf(withPathParameters("/n/{n}", { n: 42 })).toEqualTypeOf<"/n/42">();
+    expectTypeOf(withPathParameters("/n/{n}", { n: 42 })).toEqualTypeOf<Result.Result<"/n/42">>();
   });
+
   it("whitespace around placeholder name is trimmed", () => {
-    expectTypeOf(withPathParameters("/x/{ v }", { v: "y" })).toEqualTypeOf<"/x/y">();
+    expectTypeOf(withPathParameters("/x/{ v }", { v: "y" })).toEqualTypeOf<Result.Result<"/x/y">>();
   });
+
   it("missing placeholder call-site return-type semantics (via WithPathParametersResult)", () => {
     expectTypeOf<
       WithPathParametersResult<"/x/{missing}", Record<never, string | number>>
-    >().toEqualTypeOf<"/x/{missing}">();
+    >().toEqualTypeOf<Result.Result<"/x/{missing}">>();
     expectTypeOf<
       WithPathParametersResult<
         "/x/{missing}",
         Record<never, string | number>,
-        { onMissing: "empty" }
+        { onMissing: "Empty" }
       >
-    >().toEqualTypeOf<"/x/">();
+    >().toEqualTypeOf<Result.Result<"/x/", PathTraversal>>();
     expectTypeOf<
       WithPathParametersResult<
         "/x/{missing}",
         Record<never, string | number>,
-        { onMissing: "throw" }
+        { onMissing: "Fail" }
       >
-    >().toEqualTypeOf<never>();
+    >().toEqualTypeOf<Result.Result<never, MissingPathParameter>>();
   });
-  it("empty `{}` is not a placeholder even with onMissing: throw", () => {
-    expectTypeOf(withPathParameters("/x/{}", {}, { onMissing: "throw" })).toEqualTypeOf<"/x/{}">();
+
+  it("empty `{}` is not a placeholder even with onMissing: Fail", () => {
+    expectTypeOf(withPathParameters("/x/{}", {}, { onMissing: "Fail" })).toEqualTypeOf<
+      Result.Result<"/x/{}", MissingPathParameter>
+    >();
   });
+
   it("nested `{` inside a placeholder name is kept up to first `}`", () => {
-    expectTypeOf(withPathParameters("/x/{a{b}", { "a{b": "y" })).toEqualTypeOf<"/x/y">();
+    expectTypeOf(withPathParameters("/x/{a{b}", { "a{b": "y" })).toEqualTypeOf<
+      Result.Result<"/x/y">
+    >();
   });
+
   it("`{}x}` has raw key `}x` and is resolved when present", () => {
-    expectTypeOf(withPathParameters("/x/{}b}", { "}b": "y" })).toEqualTypeOf<"/x/y">();
+    expectTypeOf(withPathParameters("/x/{}b}", { "}b": "y" })).toEqualTypeOf<
+      Result.Result<"/x/y">
+    >();
   });
+
   it("slash in value is encoded as %2F", () => {
-    expectTypeOf(withPathParameters("/x/{v}", { v: "a/b" })).toEqualTypeOf<"/x/a%2Fb">();
+    expectTypeOf(withPathParameters("/x/{v}", { v: "a/b" })).toEqualTypeOf<
+      Result.Result<"/x/a%2Fb">
+    >();
   });
+
   it("space in value is encoded as %20", () => {
-    expectTypeOf(
-      withPathParameters("/x/{v}", { v: "has space" }),
-    ).toEqualTypeOf<"/x/has%20space">();
+    expectTypeOf(withPathParameters("/x/{v}", { v: "has space" })).toEqualTypeOf<
+      Result.Result<"/x/has%20space">
+    >();
   });
+
   it("plus in value is encoded as %2B", () => {
-    expectTypeOf(withPathParameters("/x/{v}", { v: "a+b" })).toEqualTypeOf<"/x/a%2Bb">();
+    expectTypeOf(withPathParameters("/x/{v}", { v: "a+b" })).toEqualTypeOf<
+      Result.Result<"/x/a%2Bb">
+    >();
   });
+
   it("unmodeled non-ASCII char widens to string", () => {
-    expectTypeOf(withPathParameters("/x/{v}", { v: "é" })).toEqualTypeOf<string>();
+    expectTypeOf(withPathParameters("/x/{v}", { v: "é" })).toEqualTypeOf<Result.Result<string>>();
   });
-  it("literal `%` widens to string (encoding is ambiguous)", () => {
-    expectTypeOf(withPathParameters("/x/{v}", { v: "%" })).toEqualTypeOf<string>();
+
+  it("`%` is encoded as %25", () => {
+    expectTypeOf(withPathParameters("/x/{v}", { v: "%" })).toEqualTypeOf<Result.Result<"/x/%25">>();
   });
+
+  it("a value that can make a `..` segment adds PathTraversal", () => {
+    expectTypeOf(withPathParameters("/x/{v}", { v: dyn })).toEqualTypeOf<
+      Result.Result<string, PathTraversal>
+    >();
+    expectTypeOf(withPathParameters("/x/{v}", { v: ".." })).toEqualTypeOf<
+      Result.Result<"/x/..", PathTraversal>
+    >();
+  });
+
   it("wide `number` parameter widens to string", () => {
-    expectTypeOf(withPathParameters("/x/{n}", { n: wideN })).toEqualTypeOf<string>();
+    expectTypeOf(withPathParameters("/x/{n}", { n: wideN })).toEqualTypeOf<Result.Result<string>>();
   });
+
   it("dynamic template widens to string", () => {
-    expectTypeOf(withPathParameters(dyn, { v: "y" })).toEqualTypeOf<string>();
+    expectTypeOf(withPathParameters(dyn, { v: "y" })).toEqualTypeOf<
+      Result.Result<string, PathTraversal>
+    >();
   });
+
   it("non-default delimiters widen result to string", () => {
     expectTypeOf(
-      withPathParameters("/x/{{v}}", { v: "y" }, { delimiters: ["{{", "}}"] }),
-    ).toEqualTypeOf<string>();
+      withPathParameters("/x/{{v}}", { v: "y" }, { delimiters: ["{{", "}}"] })
+    ).toEqualTypeOf<Result.Result<string, PathTraversal>>();
   });
+
   it("options typed broadly as WithPathParametersOptions widens", () => {
     const broadOptions: WithPathParametersOptions = {
       delimiters: ["{{", "}}"],
     };
-    expectTypeOf(withPathParameters("/x/{{v}}", { v: "y" }, broadOptions)).toEqualTypeOf<string>();
+
+    expectTypeOf(withPathParameters("/x/{{v}}", { v: "y" }, broadOptions)).toEqualTypeOf<
+      Result.Result<string, InvalidDelimiters | MissingPathParameter | PathTraversal>
+    >();
   });
+
   it("default-shape WithPathParametersOptions still widens (delimiters may be non-default)", () => {
     const broadDefaultOptions: WithPathParametersOptions = {};
-    expectTypeOf(
-      withPathParameters("/x/{missing}", {}, broadDefaultOptions),
-    ).toEqualTypeOf<string>();
+
+    expectTypeOf(withPathParameters("/x/{missing}", {}, broadDefaultOptions)).toEqualTypeOf<
+      Result.Result<string, InvalidDelimiters | MissingPathParameter | PathTraversal>
+    >();
   });
-  it("optional onMissing:'empty' still widens (runtime may pick 'leave')", () => {
-    const optionalOnMissingOptions: { onMissing?: "empty" } = {};
-    expectTypeOf(
-      withPathParameters("/x/{missing}", {}, optionalOnMissingOptions),
-    ).toEqualTypeOf<string>();
+
+  it("optional onMissing:'Empty' still widens", () => {
+    expectTypeOf(withPathParameters("/x/{missing}", {}, optionalOnMissingOptions)).toEqualTypeOf<
+      Result.Result<string, PathTraversal>
+    >();
+  });
+});
+
+describe("withPathParameters — delimiters", () => {
+  it("only delimiters that can be wrong add InvalidDelimiters", () => {
+    expectTypeOf(withPathParameters("/x", { v: "y" }, { delimiters: [":", ":"] })).toEqualTypeOf<
+      Result.Result<string, InvalidDelimiters | PathTraversal>
+    >();
+    expectTypeOf(withPathParameters("/x", { v: "y" }, { delimiters: ["", "}"] })).toEqualTypeOf<
+      Result.Result<string, InvalidDelimiters | PathTraversal>
+    >();
   });
 });
 
@@ -766,99 +859,110 @@ describe("withPathParameters — parameter keys", () => {
       "userId" | "postId"
     >();
   });
+
   it("trims whitespace inside placeholder", () => {
     expectTypeOf<ExtractPathParameters<"/x/{ v }">>().toEqualTypeOf<"v">();
   });
+
   it("empty `{}` yields no key", () => {
     expectTypeOf<ExtractPathParameters<"/x/{}">>().toEqualTypeOf<never>();
   });
+
   it("nested `{` inside placeholder name is preserved", () => {
     expectTypeOf<ExtractPathParameters<"/x/{a{b}">>().toEqualTypeOf<"a{b">();
   });
+
   it("`{}b}` extracts raw key `}b`", () => {
     expectTypeOf<ExtractPathParameters<"/x/{}b}">>().toEqualTypeOf<"}b">();
   });
+
   it("dynamic template widens key union to string", () => {
     expectTypeOf<ExtractPathParameters<string>>().toEqualTypeOf<string>();
   });
+
   it("pathParametersFor: literal template yields exact shape", () => {
     expectTypeOf<PathParametersFor<"/api/users/{userId}">>().toEqualTypeOf<{
       userId: string | number;
     }>();
   });
+
   it("pathParametersFor: no-placeholder literal allows only empty shape", () => {
     expectTypeOf<PathParametersFor<"/api/static">>().toEqualTypeOf<
       Record<never, string | number>
     >();
   });
+
   it("pathParametersFor: dynamic template stays open", () => {
     expectTypeOf<PathParametersFor<string>>().toEqualTypeOf<Record<string, string | number>>();
   });
+
   it("strict positive call: literal template + required key", () => {
-    expectTypeOf(
-      withPathParameters("/api/users/{userId}", { userId: "abc" }),
-    ).toEqualTypeOf<"/api/users/abc">();
+    expectTypeOf(withPathParameters("/api/users/{userId}", { userId: "abc" })).toEqualTypeOf<
+      Result.Result<"/api/users/abc">
+    >();
   });
-  it("strict positive call: explicit undefined options", () => {
+
+  it("strict positive call: onMissing:'Fail' with satisfied key", () => {
     expectTypeOf(
-      // oxlint-disable-next-line unicorn/no-useless-undefined -- exercising the `options: undefined` overload path.
-      withPathParameters("/api/users/{userId}", { userId: "abc" }, undefined),
-    ).toEqualTypeOf<"/api/users/abc">();
+      withPathParameters("/api/users/{userId}", { userId: "abc" }, { onMissing: "Fail" })
+    ).toEqualTypeOf<Result.Result<"/api/users/abc", MissingPathParameter>>();
   });
-  it("strict positive call: onMissing:'throw' with satisfied key", () => {
-    expectTypeOf(
-      withPathParameters("/api/users/{userId}", { userId: "abc" }, { onMissing: "throw" }),
-    ).toEqualTypeOf<"/api/users/abc">();
-  });
+
   it("dynamic template accepts arbitrary keys", () => {
-    expectTypeOf(withPathParameters(dyn, { anything: "abc" })).toEqualTypeOf<string>();
+    expectTypeOf(withPathParameters(dyn, { anything: "abc" })).toEqualTypeOf<
+      Result.Result<string, PathTraversal>
+    >();
   });
+
   it("non-default delimiters widen and accept extra keys", () => {
     expectTypeOf(
       withPathParameters(
         "/x/{{userId}}",
         { extra: "x", userId: "abc" },
-        { delimiters: ["{{", "}}"] },
-      ),
-    ).toEqualTypeOf<string>();
+        { delimiters: ["{{", "}}"] }
+      )
+    ).toEqualTypeOf<Result.Result<string, PathTraversal>>();
   });
+
   it("literal template rejects missing required key", () => {
     // @ts-expect-error -- literal template requires the userId parameter key.
-    const bad = withPathParameters("/api/users/{userId}", {});
-    expectTypeOf(bad).toBeString();
+    withPathParameters("/api/users/{userId}", {});
   });
+
   it("literal template rejects extra object-literal keys", () => {
-    const bad = withPathParameters("/api/users/{userId}", {
+    withPathParameters("/api/users/{userId}", {
       // @ts-expect-error -- extra object-literal keys are rejected for default interpolation.
       typo: "x",
       userId: "abc",
     });
-    expectTypeOf(bad).toBeString();
   });
+
   it("no-placeholder literal template rejects any object-literal keys", () => {
     // @ts-expect-error -- templates with no placeholders accept no object-literal parameter keys.
-    const bad = withPathParameters("/api/static", { userId: "abc" });
-    expectTypeOf(bad).toBeString();
+    withPathParameters("/api/static", { userId: "abc" });
   });
+
   it("exactPathParameters: extra keys collapse to never", () => {
     expectTypeOf<
       ExactPathParameters<"/api/users/{userId}", { userId: "abc"; typo: "x" }>["typo"]
     >().toEqualTypeOf<never>();
   });
-  it("literal template accepts missing keys under onMissing='empty' (widens to string)", () => {
+
+  it("literal template accepts missing keys under onMissing='Empty'", () => {
     expectTypeOf(
-      withPathParameters("/api/users/{userId}", {}, { onMissing: "empty" }),
-    ).toEqualTypeOf<string>();
+      withPathParameters("/api/users/{userId}", {}, { onMissing: "Empty" })
+    ).toEqualTypeOf<Result.Result<string, PathTraversal>>();
   });
-  it("literal template accepts missing keys under onMissing='leave' (widens to string)", () => {
+
+  it("literal template accepts missing keys under onMissing='Leave'", () => {
     expectTypeOf(
-      withPathParameters("/api/users/{userId}", {}, { onMissing: "leave" }),
-    ).toEqualTypeOf<string>();
+      withPathParameters("/api/users/{userId}", {}, { onMissing: "Leave" })
+    ).toEqualTypeOf<Result.Result<string, PathTraversal>>();
   });
-  it("literal template still rejects missing keys under onMissing='throw'", () => {
-    // @ts-expect-error -- onMissing='throw' preserves strict compile-time enforcement.
-    const bad = withPathParameters("/api/users/{userId}", {}, { onMissing: "throw" });
-    expectTypeOf(bad).toBeString();
+
+  it("literal template still rejects missing keys under onMissing='Fail'", () => {
+    // @ts-expect-error -- onMissing='Fail' preserves strict compile-time enforcement.
+    withPathParameters("/api/users/{userId}", {}, { onMissing: "Fail" });
   });
 });
 
@@ -866,21 +970,27 @@ describe("encode — refined", () => {
   it("space → %20", () => {
     expectTypeOf(encode(" ")).toEqualTypeOf<"%20">();
   });
+
   it("pipe restored to `|`", () => {
     expectTypeOf(encode("|")).toEqualTypeOf<"|">();
   });
+
   it("`%` encodes to `%25` (encodeURI is deterministic)", () => {
     expectTypeOf(encode("%20")).toEqualTypeOf<"%2520">();
   });
+
   it("mixed unsafe chars", () => {
     expectTypeOf(encode("a b|c")).toEqualTypeOf<"a%20b|c">();
   });
+
   it("url-safe identity", () => {
     expectTypeOf(encode("abc-123")).toEqualTypeOf<"abc-123">();
   });
+
   it("dynamic input widens", () => {
     expectTypeOf(encode(dyn)).toEqualTypeOf<string>();
   });
+
   it("non-ASCII stays broad (UTF-8 byte encoding not modeled)", () => {
     expectTypeOf(encode("héllo world")).toEqualTypeOf<string>();
   });
@@ -890,9 +1000,11 @@ describe("encodeHash — refined", () => {
   it("^{} restored", () => {
     expectTypeOf(encodeHash("^{}")).toEqualTypeOf<"^{}">();
   });
+
   it("space → %20", () => {
     expectTypeOf(encodeHash("a b")).toEqualTypeOf<"a%20b">();
   });
+
   it("`%` → %25", () => {
     expectTypeOf(encodeHash("%")).toEqualTypeOf<"%25">();
   });
@@ -902,18 +1014,23 @@ describe("encodePath — refined", () => {
   it("space → %20, `/` unchanged", () => {
     expectTypeOf(encodePath("a b/c")).toEqualTypeOf<"a%20b/c">();
   });
+
   it("`?` → %3F", () => {
     expectTypeOf(encodePath("a?b")).toEqualTypeOf<"a%3Fb">();
   });
+
   it("`&` → %26", () => {
     expectTypeOf(encodePath("a&b")).toEqualTypeOf<"a%26b">();
   });
+
   it("`+` → %2B", () => {
     expectTypeOf(encodePath("a+b")).toEqualTypeOf<"a%2Bb">();
   });
+
   it("`#` → %23", () => {
     expectTypeOf(encodePath("a#b")).toEqualTypeOf<"a%23b">();
   });
+
   it("input containing `%` widens (encoded-triple ambiguity + %252F normalization)", () => {
     expectTypeOf(encodePath("%2F")).toEqualTypeOf<string>();
   });
@@ -923,6 +1040,7 @@ describe("encodeParam — refined", () => {
   it("`/` → %2F, space → %20", () => {
     expectTypeOf(encodeParam("a/b c")).toEqualTypeOf<"a%2Fb%20c">();
   });
+
   it("url-safe identity", () => {
     expectTypeOf(encodeParam("abc-123")).toEqualTypeOf<"abc-123">();
   });
@@ -932,15 +1050,19 @@ describe("encodeQueryValue — refined", () => {
   it("space → `+`, `+` → %2B", () => {
     expectTypeOf(encodeQueryValue("a b+c")).toEqualTypeOf<"a+b%2Bc">();
   });
+
   it("`=` → %3D", () => {
     expectTypeOf(encodeQueryValue("=")).toEqualTypeOf<"%3D">();
   });
+
   it("`~` → %7E", () => {
     expectTypeOf(encodeQueryValue("~")).toEqualTypeOf<"%7E">();
   });
+
   it("`*` unchanged (spec-exempt)", () => {
     expectTypeOf(encodeQueryValue("*")).toEqualTypeOf<"*">();
   });
+
   it("`|` → %7C", () => {
     expectTypeOf(encodeQueryValue("|")).toEqualTypeOf<"%7C">();
   });
@@ -956,14 +1078,17 @@ describe("encodeHost — refined", () => {
   it("lowercase host identity", () => {
     expectTypeOf(encodeHost("example.com")).toEqualTypeOf<"example.com">();
   });
+
   it("`/` inside host → %2F", () => {
     expectTypeOf(encodeHost("a/b")).toEqualTypeOf<"a%2Fb">();
   });
+
   it("`@` inside host → %40", () => {
     expectTypeOf(encodeHost("a@b")).toEqualTypeOf<"a%40b">();
   });
-  it("uppercase ASCII host is identity (toASCII does not case-fold ASCII)", () => {
-    expectTypeOf(encodeHost("EXAMPLE.com")).toEqualTypeOf<"EXAMPLE.com">();
+
+  it("a host is lower case", () => {
+    expectTypeOf(encodeHost("EXAMPLE.com")).toEqualTypeOf<"example.com">();
   });
 });
 
@@ -971,6 +1096,7 @@ describe("decode — refined", () => {
   it("no `%` in input → identity", () => {
     expectTypeOf(decode("hello")).toEqualTypeOf<"hello">();
   });
+
   it("`%20` decodes to a space", () => {
     expectTypeOf(decode("%20")).toEqualTypeOf<" ">();
   });
@@ -980,15 +1106,19 @@ describe("decodePath — refined", () => {
   it("no `%` → identity", () => {
     expectTypeOf(decodePath("a/b")).toEqualTypeOf<"a/b">();
   });
+
   it("`%2F` is preserved (encoded-slash round-trip)", () => {
     expectTypeOf(decodePath("a%2Fb")).toEqualTypeOf<"a%2Fb">();
   });
+
   it("`%20` decodes to a literal space", () => {
     expectTypeOf(decodePath("a%20b")).toEqualTypeOf<"a b">();
   });
+
   it("mixed `%2F` and `%20` decode as documented", () => {
     expectTypeOf(decodePath("a%2Fb%20c")).toEqualTypeOf<"a%2Fb c">();
   });
+
   it("unmodeled percent triples widen to string", () => {
     expectTypeOf(decodePath("a%25b")).toEqualTypeOf<string>();
   });
@@ -998,6 +1128,7 @@ describe("decodeQueryKey — refined", () => {
   it("`+` → space, no `%`", () => {
     expectTypeOf(decodeQueryKey("a+b")).toEqualTypeOf<"a b">();
   });
+
   it("`%20` decodes to space alongside `+`", () => {
     expectTypeOf(decodeQueryKey("a%20b")).toEqualTypeOf<"a b">();
   });
@@ -1007,6 +1138,7 @@ describe("decodeQueryValue — refined", () => {
   it("`+` → space", () => {
     expectTypeOf(decodeQueryValue("a+b")).toEqualTypeOf<"a b">();
   });
+
   it("mixed `+` and `%20` fully decodes", () => {
     expectTypeOf(decodeQueryValue("a+b%20c")).toEqualTypeOf<"a b c">();
   });
@@ -1028,67 +1160,83 @@ describe("host transforms — refined", () => {
   it("withHost is identity on relative paths", () => {
     expectTypeOf(withHost("/only/path", "example.com")).toEqualTypeOf<"/only/path">();
   });
+
   it("withHost replaces host + drops port, preserving auth", () => {
     expectTypeOf(
-      withHost("http://user:pw@example.com:8080/x", "new.com"),
+      withHost("http://user:pw@example.com:8080/x", "new.com")
     ).toEqualTypeOf<"http://user:pw@new.com/x">();
   });
+
   it("withHost replaces host on plain absolute URL", () => {
     expectTypeOf(
-      withHost("http://example.com/x", "other.com"),
+      withHost("http://example.com/x", "other.com")
     ).toEqualTypeOf<"http://other.com/x">();
   });
+
   it("withPort is identity on relative paths", () => {
-    expectTypeOf(withPort("/only/path", 8080)).toEqualTypeOf<"/only/path">();
+    expectTypeOf(withPort("/only/path", 8080)).toEqualTypeOf<Result.Result<"/only/path">>();
   });
+
   it("withPort sets a fresh port", () => {
-    expectTypeOf(
-      withPort("http://example.com/x", 8080),
-    ).toEqualTypeOf<"http://example.com:8080/x">();
+    expectTypeOf(withPort("http://example.com/x", 8080)).toEqualTypeOf<
+      Result.Result<"http://example.com:8080/x">
+    >();
   });
+
   it("withPort replaces an existing port", () => {
-    expectTypeOf(
-      withPort("http://example.com:80/x", 443),
-    ).toEqualTypeOf<"http://example.com:443/x">();
+    expectTypeOf(withPort("http://example.com:80/x", 443)).toEqualTypeOf<
+      Result.Result<"http://example.com:443/x">
+    >();
   });
+
   it("withoutPort is identity on relative paths", () => {
     expectTypeOf(withoutPort("/relative/path")).toEqualTypeOf<"/relative/path">();
   });
+
   it("withoutPort strips an existing port", () => {
     expectTypeOf(withoutPort("http://example.com:8080/x")).toEqualTypeOf<"http://example.com/x">();
   });
+
   it("withoutPort strips IPv6 port", () => {
     expectTypeOf(withoutPort("http://[::1]:8080/x")).toEqualTypeOf<"http://[::1]/x">();
   });
+
   it("withoutAuth is identity on relative paths", () => {
     expectTypeOf(withoutAuth("/relative/path")).toEqualTypeOf<"/relative/path">();
   });
+
   it("withoutAuth strips userinfo", () => {
     expectTypeOf(
-      withoutAuth("http://user:pw@example.com/x"),
+      withoutAuth("http://user:pw@example.com/x")
     ).toEqualTypeOf<"http://example.com/x">();
   });
+
   it("withoutAuth is no-op on already-authless URL", () => {
     expectTypeOf(withoutAuth("http://example.com/x")).toEqualTypeOf<"http://example.com/x">();
   });
 });
 
-describe("uRL predicates — refined", () => {
+describe("predicates on a URL", () => {
   it("isEmptyURL('')  is `true`", () => {
     expectTypeOf(isEmptyURL("")).toEqualTypeOf<true>();
   });
+
   it("isEmptyURL('/') is `true`", () => {
     expectTypeOf(isEmptyURL("/")).toEqualTypeOf<true>();
   });
+
   it("isEmptyURL('/foo') is `false`", () => {
     expectTypeOf(isEmptyURL("/foo")).toEqualTypeOf<false>();
   });
+
   it("isEmptyURL widens for dynamic input", () => {
     expectTypeOf(isEmptyURL(dyn)).toEqualTypeOf<boolean>();
   });
+
   it("isNonEmptyURL('/foo') is `true`", () => {
     expectTypeOf(isNonEmptyURL("/foo")).toEqualTypeOf<true>();
   });
+
   it("isNonEmptyURL('/') is `false`", () => {
     expectTypeOf(isNonEmptyURL("/")).toEqualTypeOf<false>();
   });
@@ -1098,20 +1246,26 @@ describe("hasProtocol — refined", () => {
   it("http:// literal is `true`", () => {
     expectTypeOf(hasProtocol("http://x")).toEqualTypeOf<true>();
   });
+
   it("data:x literal is `true` in non-strict mode", () => {
     expectTypeOf(hasProtocol("data:x")).toEqualTypeOf<true>();
   });
-  it("data:x with strict:true widens (opaque scheme lacks //)", () => {
-    expectTypeOf(hasProtocol("data:x", { strict: true })).toEqualTypeOf<boolean>();
+
+  it("data:x with strict:true is false (opaque scheme lacks //)", () => {
+    expectTypeOf(hasProtocol("data:x", { strict: true })).toEqualTypeOf<false>();
   });
+
   it("//host is `false` by default", () => {
     expectTypeOf(hasProtocol("//host")).toEqualTypeOf<false>();
   });
+
   it("//host with acceptRelative:true is `true`", () => {
     expectTypeOf(hasProtocol("//host", { acceptRelative: true })).toEqualTypeOf<true>();
   });
+
   it("broad HasProtocolOptions variable widens (soundness regression)", () => {
     const broadProtocolOptions: HasProtocolOptions = { strict: true };
+
     expectTypeOf(hasProtocol("data:x", broadProtocolOptions)).toEqualTypeOf<boolean>();
   });
 });
@@ -1120,42 +1274,54 @@ describe("parse — no args", () => {
   it("parseAuth() returns empty struct", () => {
     expectTypeOf(parseAuth()).toEqualTypeOf<{ password: ""; username: "" }>();
   });
-  it("parseHost() returns empty hostname + undefined port", () => {
-    expectTypeOf(parseHost()).toEqualTypeOf<{ hostname: ""; port: undefined }>();
+
+  it("parseHost() returns empty hostname + None port", () => {
+    expectTypeOf(parseHost()).toEqualTypeOf<{
+      hostname: "";
+      port: Option.None<never>;
+    }>();
   });
-  it("parseHost keeps IPv6 non-numeric port as-is", () => {
-    expectTypeOf(parseHost("[::1]:abc")).toEqualTypeOf<{ hostname: "[::1]"; port: "abc" }>();
+
+  it("parseHost keeps the whole text when an IPv6 port is not a number", () => {
+    expectTypeOf(parseHost("[::1]:abc")).toEqualTypeOf<{
+      readonly hostname: "[::1]:abc";
+      readonly port: Option.None<never>;
+    }>();
   });
-  it("parseHost IPv6 with empty port → port: undefined (matches runtime)", () => {
-    // Runtime `parseHost("[::1]:")` returns `{ hostname: "[::1]", port: undefined }`.
-    expectTypeOf(parseHost("[::1]:")).toEqualTypeOf<{ hostname: "[::1]"; port: undefined }>();
+
+  it("parseHost IPv6 with empty port → None port", () => {
+    expectTypeOf(parseHost("[::1]:")).toEqualTypeOf<{
+      readonly hostname: "[::1]";
+      readonly port: Option.None<never>;
+    }>();
   });
+
   it("parseHost falls back to whole-string hostname when bare port is non-numeric", () => {
     expectTypeOf(parseHost("foo.com:abc")).toEqualTypeOf<{
-      hostname: "foo.com:abc";
-      port: undefined;
+      readonly hostname: "foo.com:abc";
+      readonly port: Option.None<never>;
     }>();
   });
+
   it("parseHost bare host with non-digit numeric-shape port falls back (matches runtime `/\\d+/`)", () => {
-    // Runtime `/\d+/` rejects the scientific / decimal / underscore forms
-    // TypeScript's `${number}` template admits; use `IsAllDigits` instead.
     expectTypeOf(parseHost("foo.com:1e2")).toEqualTypeOf<{
-      hostname: "foo.com:1e2";
-      port: undefined;
+      readonly hostname: "foo.com:1e2";
+      readonly port: Option.None<never>;
     }>();
     expectTypeOf(parseHost("foo.com:1.5")).toEqualTypeOf<{
-      hostname: "foo.com:1.5";
-      port: undefined;
+      readonly hostname: "foo.com:1.5";
+      readonly port: Option.None<never>;
     }>();
     expectTypeOf(parseHost("foo.com:443")).toEqualTypeOf<{
-      hostname: "foo.com";
-      port: "443";
+      readonly hostname: "foo.com";
+      readonly port: Option.Some<"443">;
     }>();
   });
-  it('parseHost bare host with empty port falls back (`IsAllDigits<"">` empty guard)', () => {
+
+  it("parseHost drops an empty port", () => {
     expectTypeOf(parseHost("foo.com:")).toEqualTypeOf<{
-      hostname: "foo.com:";
-      port: undefined;
+      readonly hostname: "foo.com";
+      readonly port: Option.None<never>;
     }>();
   });
 });
@@ -1165,63 +1331,127 @@ declare const broadPortString: string;
 
 describe("withPort — port validation", () => {
   it("valid 4-digit port refines to literal", () => {
-    expectTypeOf(withPort("http://x.io", 8080)).toEqualTypeOf<"http://x.io:8080">();
+    expectTypeOf(withPort("http://x.io", 8080)).toEqualTypeOf<Result.Result<"http://x.io:8080">>();
   });
+
   it("valid 1-3 digit ports refine", () => {
-    expectTypeOf(withPort("http://x.io", 443)).toEqualTypeOf<"http://x.io:443">();
-    expectTypeOf(withPort("http://x.io", 80)).toEqualTypeOf<"http://x.io:80">();
+    expectTypeOf(withPort("http://x.io", 443)).toEqualTypeOf<Result.Result<"http://x.io:443">>();
+    expectTypeOf(withPort("http://x.io", 80)).toEqualTypeOf<Result.Result<"http://x.io:80">>();
   });
-  it("port 0 is `never` (runtime throws)", () => {
-    expectTypeOf(withPort("http://x.io", 0)).toEqualTypeOf<never>();
+
+  it("port 0 is a failure", () => {
+    expectTypeOf(withPort("http://x.io", 0)).toEqualTypeOf<Result.Result<never, InvalidPort>>();
   });
-  it("port with leading-zero all-digit string widens to `string` (runtime coerces via `Number()`)", () => {
-    // Runtime `validatePort("0080")` → `Number("0080") === 80` accepted;
-    // TypeScript can't discriminate the canonical numeric value from a
-    // Leading-zero all-digit string, so widen instead of a wrong `never`.
-    expectTypeOf(withPort("http://x.io", "0080")).toEqualTypeOf<string>();
+
+  it("port with leading-zero all-digit string widens the success to `string`", () => {
+    expectTypeOf(withPort("http://x.io", "0080")).toEqualTypeOf<
+      Result.Result<string, InvalidPort>
+    >();
   });
-  it("port with leading-zero non-digit string is `never` (runtime rejects)", () => {
-    // Runtime `validatePort("0.5")` fails `Number.isInteger` and throws;
-    // Same for "0abc" (`Number("0abc")` is NaN). Must NOT widen to string.
-    expectTypeOf(withPort("http://x.io", "0.5")).toEqualTypeOf<never>();
-    expectTypeOf(withPort("http://x.io", "0abc")).toEqualTypeOf<never>();
+
+  it("port with leading-zero non-digit string is a failure", () => {
+    expectTypeOf(withPort("http://x.io", "0.5")).toEqualTypeOf<Result.Result<never, InvalidPort>>();
+    expectTypeOf(withPort("http://x.io", "0abc")).toEqualTypeOf<
+      Result.Result<never, InvalidPort>
+    >();
   });
-  it("numeric decimal port with leading zero is `never` (matches `Number.isInteger` rejection)", () => {
-    // Numeric `0.5` stringifies to `"0.5"` and enters the leading-zero
-    // Branch; the `CountDigits<...> extends false` gate correctly routes
-    // Non-digit content to `"invalid"` rather than the widened `unknown`.
-    expectTypeOf(withPort("http://x.io", 0.5)).toEqualTypeOf<never>();
-    expectTypeOf(withPort("http://x.io", 0.1)).toEqualTypeOf<never>();
+
+  it("numeric decimal port is a failure", () => {
+    expectTypeOf(withPort("http://x.io", 0.5)).toEqualTypeOf<Result.Result<never, InvalidPort>>();
+    expectTypeOf(withPort("http://x.io", 0.1)).toEqualTypeOf<Result.Result<never, InvalidPort>>();
   });
-  it("5-digit port is `string` (runtime accepts `10000..65535`, TypeScript can't do integer arithmetic)", () => {
-    expectTypeOf(withPort("http://x.io", 65_536)).toEqualTypeOf<string>();
-    expectTypeOf(withPort("http://x.io", 65_535)).toEqualTypeOf<string>();
-    expectTypeOf(withPort("http://x.io", 10_000)).toEqualTypeOf<string>();
+
+  it("5-digit port refines only at runtime's upper bound", () => {
+    expectTypeOf(withPort("http://x.io", 65_536)).toEqualTypeOf<
+      Result.Result<never, InvalidPort>
+    >();
+    expectTypeOf(withPort("http://x.io", 65_535)).toEqualTypeOf<
+      Result.Result<"http://x.io:65535">
+    >();
+    expectTypeOf(withPort("http://x.io", 10_000)).toEqualTypeOf<
+      Result.Result<"http://x.io:10000">
+    >();
   });
-  it("6+ digit port is `never` (provably above 65535)", () => {
-    expectTypeOf(withPort("http://x.io", 100_000)).toEqualTypeOf<never>();
+
+  it("6+ digit port is a failure", () => {
+    expectTypeOf(withPort("http://x.io", 100_000)).toEqualTypeOf<
+      Result.Result<never, InvalidPort>
+    >();
   });
-  it("decimal / non-integer port is `never` (runtime `validatePort` rejects)", () => {
-    expectTypeOf(withPort("http://x.io", 1.5)).toEqualTypeOf<never>();
+
+  it("decimal / non-integer port is a failure", () => {
+    expectTypeOf(withPort("http://x.io", 1.5)).toEqualTypeOf<Result.Result<never, InvalidPort>>();
   });
-  it("negative port is `never`", () => {
-    expectTypeOf(withPort("http://x.io", -1)).toEqualTypeOf<never>();
+
+  it("negative port is a failure", () => {
+    expectTypeOf(withPort("http://x.io", -1)).toEqualTypeOf<Result.Result<never, InvalidPort>>();
   });
-  it("non-numeric string port is `never`", () => {
-    expectTypeOf(withPort("http://x.io", "abc")).toEqualTypeOf<never>();
+
+  it("non-numeric string port is a failure", () => {
+    expectTypeOf(withPort("http://x.io", "abc")).toEqualTypeOf<Result.Result<never, InvalidPort>>();
   });
+
   it("broad number port (unknown validity) widens to `string`", () => {
-    expectTypeOf(withPort("http://x.io", broadPortNumber)).toEqualTypeOf<string>();
+    expectTypeOf(withPort("http://x.io", broadPortNumber)).toEqualTypeOf<
+      Result.Result<string, InvalidPort>
+    >();
   });
+
   it("broad string port (unknown validity) widens to `string`", () => {
-    expectTypeOf(withPort("http://x.io", broadPortString)).toEqualTypeOf<string>();
+    expectTypeOf(withPort("http://x.io", broadPortString)).toEqualTypeOf<
+      Result.Result<string, InvalidPort>
+    >();
   });
-  it("invalid port on authority-less input is still `never` (port validates first)", () => {
-    // Pin runtime `validatePort`-first order: an invalid port on a
-    // Relative input MUST be `never`, not `Input`.
-    expectTypeOf(withPort("/only/path", 0)).toEqualTypeOf<never>();
-    expectTypeOf(withPort("/only/path", "abc")).toEqualTypeOf<never>();
-    expectTypeOf(withPort("/only/path", -1)).toEqualTypeOf<never>();
-    expectTypeOf(withPort("/only/path", 443)).toEqualTypeOf<"/only/path">();
+
+  it("invalid port on authority-less input is still a failure (port validates first)", () => {
+    expectTypeOf(withPort("/only/path", 0)).toEqualTypeOf<Result.Result<never, InvalidPort>>();
+    expectTypeOf(withPort("/only/path", "abc")).toEqualTypeOf<Result.Result<never, InvalidPort>>();
+    expectTypeOf(withPort("/only/path", -1)).toEqualTypeOf<Result.Result<never, InvalidPort>>();
+    expectTypeOf(withPort("/only/path", 443)).toEqualTypeOf<Result.Result<"/only/path">>();
+  });
+});
+
+declare const webOrPath: "http://a.com/x" | "/x";
+
+declare const scriptOrPath: "javascript:x" | "/x";
+
+declare const slashOrNot: "/a/?b" | "/a";
+
+declare const relative: "b" | "c/";
+
+declare const portText: "80" | "x";
+
+declare const eitherQuery: { a: 1 } | { b: 2 };
+
+describe("a union of constants gives the union of the results", () => {
+  it("checks", () => {
+    expectTypeOf(hasProtocol(webOrPath)).toEqualTypeOf<boolean>();
+    expectTypeOf(isScriptProtocol(scriptOrPath)).toEqualTypeOf<boolean>();
+    expectTypeOf(hasTrailingSlash(slashOrNot, true)).toEqualTypeOf<boolean>();
+  });
+
+  it("edits", () => {
+    expectTypeOf(withHttps(webOrPath)).toEqualTypeOf<"https://a.com/x" | "https:///x">();
+    expectTypeOf(withoutHost(webOrPath)).toEqualTypeOf<"/x">();
+    expectTypeOf(withHost(webOrPath, "b.com")).toEqualTypeOf<"http://b.com/x" | "/x">();
+    expectTypeOf(normalizeURL(webOrPath)).toEqualTypeOf<"http://a.com/x" | "/x">();
+    expectTypeOf(withBase(webOrPath, "/b")).toEqualTypeOf<"http://a.com/x" | "/b/x">();
+    expectTypeOf(withQuery("/x", eitherQuery)).toEqualTypeOf<"/x?a=1" | "/x?b=2">();
+    expectTypeOf(stringifyQuery(eitherQuery)).toEqualTypeOf<"a=1" | "b=2">();
+  });
+
+  it("joins", () => {
+    expectTypeOf(joinURL("/a", webOrPath)).toEqualTypeOf<"/a/http://a.com/x" | "/a/x">();
+    expectTypeOf(joinRelativeURL("/a", relative)).toEqualTypeOf<"/a/b" | "/a/c/">();
+    expectTypeOf(resolveURL(webOrPath, "y")).toEqualTypeOf<"http://a.com/x/y" | "/x/y">();
+  });
+
+  it("results", () => {
+    expectTypeOf(withPort(webOrPath, 81)).toEqualTypeOf<
+      Result.Result<"http://a.com:81/x" | "/x">
+    >();
+    expectTypeOf(withPort("http://a.com", portText)).toEqualTypeOf<
+      Result.Result<"http://a.com:80", InvalidPort>
+    >();
   });
 });

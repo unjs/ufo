@@ -1,27 +1,30 @@
-import type { ParsedURL } from "../parse";
+import { Option } from "effect";
+
+import * as Split from "../_split";
+import * as Parse from "../parse";
+import type { ParsedURL } from "../schema";
 import type { JoinURLOptions } from "./protocol";
-import { parseURL, stringifyParsedURL } from "../parse";
-import { hasProtocol } from "./protocol";
+import * as Protocol from "./protocol";
 
-export function modifyParsedURL(input: string, fn: (parsed: ParsedURL) => void): string {
-  const parsed = parseURL(input);
-  fn(parsed);
-  return stringifyParsedURL(parsed);
-}
+/** Parses, replaces some parts, and writes the URL back. */
+export const modifyParsedURL = (
+  input: string,
+  update: (parsed: ParsedURL) => Partial<ParsedURL>
+): string => {
+  const parsed = Parse.parseURL(input);
 
-export function normalizeProtocolRelative(
+  // A script URL is one opaque text: a `?` or `#` in it belongs to the script.
+  return Option.exists(parsed.protocol, Protocol.isScriptProtocol)
+    ? input
+    : Parse.stringifyParsedURL({ ...parsed, ...update(parsed) });
+};
+
+/** Keeps a leading `//` only when the base had a host, or the caller asked for it. */
+export const normalizeProtocolRelative = (
   result: string,
   base: string,
-  opts?: JoinURLOptions,
-): string {
-  if (opts?.allowProtocolRelative === true) {
-    return result;
-  }
-  if (!result.startsWith("//")) {
-    return result;
-  }
-  if (hasProtocol(base, { acceptRelative: true })) {
-    return result;
-  }
-  return `/${result.replace(/^\/+/u, "")}`;
-}
+  options?: JoinURLOptions
+): string =>
+  options?.allowProtocolRelative === true || Protocol.hasProtocol(base, { acceptRelative: true })
+    ? result
+    : Split.collapseLeadingSlashes(result);

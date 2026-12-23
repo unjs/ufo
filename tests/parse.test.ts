@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
+import { Array, Option } from "effect";
+
 import {
   isScriptProtocol,
   parseAuth,
@@ -7,338 +9,220 @@ import {
   parseURL,
   stringifyParsedURL,
 } from "../src";
+import type { ParsedURL } from "../src";
+
+const none = () => Option.none();
+
+const parsed = (parts: Partial<ParsedURL> = {}) => ({
+  auth: none(),
+  hash: "",
+  host: none(),
+  pathname: "",
+  protocol: none(),
+  search: "",
+  ...parts,
+});
 
 describe("parseURL", () => {
   const tests = [
-    {
-      input: "//test",
-      out: {
-        auth: "",
-        hash: "",
-        host: "test",
-        pathname: "",
-        protocol: "",
-        search: "",
-      },
-    },
+    { input: "//test", out: parsed({ host: Option.some("test") }) },
     {
       input: "https://test.com",
-      out: {
-        auth: "",
-        hash: "",
-        host: "test.com",
-        pathname: "",
-        protocol: "https:",
-        search: "",
-      },
+      out: parsed({ host: Option.some("test.com"), protocol: Option.some("https:") }),
     },
     {
       input: "http://test.com?foo=bar",
-      out: {
-        auth: "",
-        hash: "",
-        host: "test.com",
-        pathname: "",
-        protocol: "http:",
+      out: parsed({
+        host: Option.some("test.com"),
+        protocol: Option.some("http:"),
         search: "?foo=bar",
-      },
+      }),
     },
-    { input: "/test", out: { hash: "", pathname: "/test", search: "" } },
+    { input: "/test", out: parsed({ pathname: "/test" }) },
     {
       input: "file:///home/user",
-      out: {
-        auth: "",
-        hash: "",
-        host: "",
+      out: parsed({
+        host: Option.some(""),
         pathname: "/home/user",
-        protocol: "file:",
-        search: "",
-      },
+        protocol: Option.some("file:"),
+      }),
     },
     {
       input: "file:///C:/home/user",
-      out: {
-        auth: "",
-        hash: "",
-        host: "",
+      out: parsed({
+        host: Option.some(""),
         pathname: "C:/home/user",
-        protocol: "file:",
-        search: "",
-      },
+        protocol: Option.some("file:"),
+      }),
     },
     {
       input: "https://test.com/t:est",
-      out: {
-        auth: "",
-        hash: "",
-        host: "test.com",
+      out: parsed({
+        host: Option.some("test.com"),
         pathname: "/t:est",
-        protocol: "https:",
-        search: "",
-      },
+        protocol: Option.some("https:"),
+      }),
     },
     {
       input: String.raw`https://host.name\@foo.bar/meme3.php?url=http://0.0.0.0/2.svg`,
-      out: {
-        auth: "",
-        hash: "",
-        host: "host.name",
+      out: parsed({
+        host: Option.some("host.name"),
         pathname: "/@foo.bar/meme3.php",
-        protocol: "https:",
+        protocol: Option.some("https:"),
         search: "?url=http://0.0.0.0/2.svg",
-      },
+      }),
     },
     {
       input: "javascript:alert('hello')",
-      out: {
-        auth: "",
-        hash: "",
-        host: "",
-        href: "javascript:alert('hello')",
-        pathname: "alert('hello')",
-        protocol: "javascript:",
-        search: "",
-      },
+      out: parsed({ pathname: "alert('hello')", protocol: Option.some("javascript:") }),
     },
     {
       input: "\0javascrIpt:alert('hello')",
-      out: {
-        auth: "",
-        hash: "",
-        host: "",
-        href: "javascrIpt:alert('hello')",
-        pathname: "alert('hello')",
-        protocol: "javascript:",
-        search: "",
-      },
+      out: parsed({ pathname: "alert('hello')", protocol: Option.some("javascript:") }),
     },
     {
       input: "https://domain.test:3000#owo",
-      out: {
-        auth: "",
+      out: parsed({
         hash: "#owo",
-        host: "domain.test:3000",
-        pathname: "",
-        protocol: "https:",
-        search: "",
-      },
+        host: Option.some("domain.test:3000"),
+        protocol: Option.some("https:"),
+      }),
     },
     {
       input: "Https://domain.test:3000#owo",
-      out: {
-        auth: "",
+      out: parsed({
         hash: "#owo",
-        host: "domain.test:3000",
-        pathname: "",
-        protocol: "https:",
-        search: "",
-      },
+        host: Option.some("domain.test:3000"),
+        protocol: Option.some("https:"),
+      }),
     },
     {
       input: "data:image/png;base64,aaa//bbbbbb/ccc",
-      out: {
-        auth: "",
-        hash: "",
-        host: "",
-        href: "data:image/png;base64,aaa//bbbbbb/ccc",
+      out: parsed({
         pathname: "image/png;base64,aaa//bbbbbb/ccc",
-        protocol: "data:",
-        search: "",
-      },
+        protocol: Option.some("data:"),
+      }),
     },
     {
       input: "blob:https://video_url",
-      out: {
-        auth: "",
-        hash: "",
-        host: "",
-        href: "blob:https://video_url",
-        pathname: "https://video_url",
-        protocol: "blob:",
-        search: "",
-      },
+      out: parsed({ pathname: "https://video_url", protocol: Option.some("blob:") }),
     },
     {
       input: "\0https://invalid.com",
-      out: {
-        auth: "",
-        hash: "",
-        host: "invalid.com",
-        pathname: "",
-        protocol: "https:",
-        search: "",
-      },
+      out: parsed({ host: Option.some("invalid.com"), protocol: Option.some("https:") }),
     },
     {
       input: "\0javascript:alert('hello')",
-      out: {
-        auth: "",
-        hash: "",
-        host: "",
-        href: "javascript:alert('hello')",
-        pathname: "alert('hello')",
-        protocol: "javascript:",
-        search: "",
-      },
+      out: parsed({ pathname: "alert('hello')", protocol: Option.some("javascript:") }),
     },
-
-    // Test strings are inert — they exercise the parser, not any renderer.
-    // SEC-01: browsers strip \t \n \r from schemes; parseURL must too
     {
       input: "java\tscript:alert('hello')",
-      out: {
-        auth: "",
-        hash: "",
-        host: "",
-        href: "javascript:alert('hello')",
-        pathname: "alert('hello')",
-        protocol: "javascript:",
-        search: "",
-      },
+      out: parsed({ pathname: "alert('hello')", protocol: Option.some("javascript:") }),
     },
     {
       input: "java\nscript:alert(1)",
-      out: {
-        auth: "",
-        hash: "",
-        host: "",
-        href: "javascript:alert(1)",
-        pathname: "alert(1)",
-        protocol: "javascript:",
-        search: "",
-      },
+      out: parsed({ pathname: "alert(1)", protocol: Option.some("javascript:") }),
     },
     {
       input: "JAVA\tSCRIPT:alert(1)",
-      out: {
-        auth: "",
-        hash: "",
-        host: "",
-        href: "JAVASCRIPT:alert(1)",
-        pathname: "alert(1)",
-        protocol: "javascript:",
-        search: "",
-      },
+      out: parsed({ pathname: "alert(1)", protocol: Option.some("javascript:") }),
     },
     {
       input: "vb\tscript:msgbox 1",
-      out: {
-        auth: "",
-        hash: "",
-        host: "",
-        href: "vbscript:msgbox 1",
-        pathname: "msgbox 1",
-        protocol: "vbscript:",
-        search: "",
-      },
+      out: parsed({ pathname: "msgbox 1", protocol: Option.some("vbscript:") }),
     },
     {
       input: "da\tta:text/html,x",
-      out: {
-        auth: "",
-        hash: "",
-        host: "",
-        href: "data:text/html,x",
-        pathname: "text/html,x",
-        protocol: "data:",
-        search: "",
-      },
+      out: parsed({ pathname: "text/html,x", protocol: Option.some("data:") }),
     },
     {
       input: "bl\tob:https://video_url",
-      out: {
-        auth: "",
-        hash: "",
-        host: "",
-        href: "blob:https://video_url",
-        pathname: "https://video_url",
-        protocol: "blob:",
-        search: "",
-      },
+      out: parsed({ pathname: "https://video_url", protocol: Option.some("blob:") }),
     },
   ];
 
   it.each(tests)("$input", (t) => {
-    expect(structuredClone(parseURL(t.input))).toStrictEqual(t.out);
+    expect(parseURL(t.input)).toStrictEqual(t.out);
   });
 
-  it("sEC-01: hasProtocol and isScriptProtocol agree on tampered javascript scheme", () => {
-    // Test strings are inert — they exercise the parser, not any renderer.
+  it("hasProtocol and isScriptProtocol agree on tampered javascript scheme", () => {
     const tampered = "java\tscript:alert(1)";
-    const parsed = parseURL(tampered);
-    expect(parsed.protocol).toBe("javascript:");
-    // The whole point of SEC-01: after the fix, the composed gate returns true.
-    expect(isScriptProtocol(parsed.protocol)).toBe(true);
+    const { protocol } = parseURL(tampered);
+
+    expect(protocol).toStrictEqual(Option.some("javascript:"));
+    expect(Option.map(protocol, isScriptProtocol)).toStrictEqual(Option.some(true));
   });
 
-  // Known-issue: SEC-03/SEC-04 — plan 004 flips these to correct behavior in a later commit.
-  // These cases pin the current buggy behavior so the fix diff is auditable.
-  // Attack patterns tested as strings; no HTTP request is issued.
-  describe("sEC-03: scheme validation (WHATWG/RFC 3986)", () => {
-    // Attack patterns tested as strings; no HTTP request is issued.
+  describe("scheme validation (WHATWG/RFC 3986)", () => {
     it("rejects digit-leading schemes (protocol slot absent from the shape)", () => {
       const r = parseURL("123://foo.com/x");
-      // Falls through to parsePath: pathname holds the raw string.
+
       expect(r.pathname + r.search + r.hash).toBe("123://foo.com/x");
-      // `protocol` is not present on the parsed shape at runtime either.
-      expect(Object.hasOwn(r, "protocol")).toBe(false);
+      expect(r.protocol).toStrictEqual(none());
     });
+
     it("accepts alpha-leading schemes with digits/plus/dot/minus", () => {
-      expect(parseURL("h2c://x/y").protocol).toBe("h2c:");
-      expect(parseURL("git+ssh://x/y").protocol).toBe("git+ssh:");
-      expect(parseURL("coap.tcp://x/y").protocol).toBe("coap.tcp:");
-      expect(parseURL("x-scheme://x/y").protocol).toBe("x-scheme:");
+      expect(parseURL("h2c://x/y").protocol).toStrictEqual(Option.some("h2c:"));
+      expect(parseURL("git+ssh://x/y").protocol).toStrictEqual(Option.some("git+ssh:"));
+      expect(parseURL("coap.tcp://x/y").protocol).toStrictEqual(Option.some("coap.tcp:"));
+      expect(parseURL("x-scheme://x/y").protocol).toStrictEqual(Option.some("x-scheme:"));
     });
   });
 
-  describe("sEC-03: backslash normalization gated to special schemes", () => {
+  describe("backslash normalization gated to special schemes", () => {
     it("normalizes `\\\\` to `/` for http (special)", () => {
-      expect(parseURL(String.raw`http://a\b`).host).toBe("a");
+      expect(parseURL(String.raw`http://a\b`).host).toStrictEqual(Option.some("a"));
     });
+
     it("normalizes `\\\\` to `/` for https, ws, wss, ftp, file (special)", () => {
-      expect(parseURL(String.raw`https://a\b`).host).toBe("a");
-      expect(parseURL(String.raw`ws://a\b`).host).toBe("a");
-      expect(parseURL(String.raw`wss://a\b`).host).toBe("a");
-      expect(parseURL(String.raw`ftp://a\b`).host).toBe("a");
-      expect(parseURL(String.raw`file://a\b`).host).toBe("a");
+      expect(parseURL(String.raw`https://a\b`).host).toStrictEqual(Option.some("a"));
+      expect(parseURL(String.raw`ws://a\b`).host).toStrictEqual(Option.some("a"));
+      expect(parseURL(String.raw`wss://a\b`).host).toStrictEqual(Option.some("a"));
+      expect(parseURL(String.raw`ftp://a\b`).host).toStrictEqual(Option.some("a"));
+      expect(parseURL(String.raw`file://a\b`).host).toStrictEqual(Option.some("a"));
     });
-    it("pRESERVES `\\` for non-special schemes (git, custom, etc.)", () => {
-      expect(parseURL(String.raw`git://a\b`).host).toBe(String.raw`a\b`);
-      expect(parseURL(String.raw`ssh://a\b`).host).toBe(String.raw`a\b`);
-      expect(parseURL(String.raw`custom+x://a\b`).host).toBe(String.raw`a\b`);
+
+    it("preserves `\\` for non-special schemes (git, custom, etc.)", () => {
+      expect(parseURL(String.raw`git://a\b`).host).toStrictEqual(Option.some(String.raw`a\b`));
+      expect(parseURL(String.raw`ssh://a\b`).host).toStrictEqual(Option.some(String.raw`a\b`));
+      expect(parseURL(String.raw`custom+x://a\b`).host).toStrictEqual(Option.some(String.raw`a\b`));
     });
   });
 
-  describe("sEC-04: multi-@ userinfo terminates at LAST @ before path", () => {
-    // Attack patterns tested as strings; no HTTP request is issued.
+  describe("several @: userinfo terminates at LAST @ before path", () => {
     it("resolves host to the true host after multi-@", () => {
       const r = parseURL("http://foo@bar@example.com/x");
-      expect(r.host).toBe("example.com");
-      expect(r.auth).toBe("foo%40bar");
+
+      expect(r.host).toStrictEqual(Option.some("example.com"));
+      expect(r.auth).toStrictEqual(Option.some("foo%40bar"));
       expect(r.pathname).toBe("/x");
-    });
-    it("preserves single-@ userinfo (regression control)", () => {
-      const r = parseURL("http://a@b.com/x");
-      expect(r.host).toBe("b.com");
-      expect(r.auth).toBe("a");
-      expect(r.pathname).toBe("/x");
-    });
-    it("keeps @ in the path (no authority @) untouched", () => {
-      // `foo` is the host; `/@bar/baz` is the path — no userinfo.
-      const r = parseURL("http://foo/@bar/baz");
-      expect(r.host).toBe("foo");
-      expect(r.auth).toBe("");
-      expect(r.pathname).toBe("/@bar/baz");
-    });
-    it("ignores @ that appears only after a path terminator", () => {
-      const r = parseURL("http://foo.com/?x=a@b#c@d");
-      expect(r.host).toBe("foo.com");
-      expect(r.auth).toBe("");
     });
 
-    // Fuzz-style: multi-@ combinations verifying host never leaks.
-    // Attack patterns tested as strings; no HTTP request is issued.
+    it("preserves single-@ userinfo (regression control)", () => {
+      const r = parseURL("http://a@b.com/x");
+
+      expect(r.host).toStrictEqual(Option.some("b.com"));
+      expect(r.auth).toStrictEqual(Option.some("a"));
+      expect(r.pathname).toBe("/x");
+    });
+
+    it("keeps @ in the path (no authority @) untouched", () => {
+      const r = parseURL("http://foo/@bar/baz");
+
+      expect(r.host).toStrictEqual(Option.some("foo"));
+      expect(r.auth).toStrictEqual(none());
+      expect(r.pathname).toBe("/@bar/baz");
+    });
+
+    it("ignores @ that appears only after a path terminator", () => {
+      const r = parseURL("http://foo.com/?x=a@b#c@d");
+
+      expect(r.host).toStrictEqual(Option.some("foo.com"));
+      expect(r.auth).toStrictEqual(none());
+    });
+
     const hosts = ["example.com", "10.0.0.1", "a.b.c.d", "localhost"];
+
     const userinfos = [
       "u@v",
       "u@v@w",
@@ -351,111 +235,79 @@ describe("parseURL", () => {
       "x@y%40z",
       "trailing@",
     ];
+
     const tails = ["/p", "/p?q=1", "/p#f", ""];
-    for (const h of hosts) {
-      for (const u of userinfos) {
-        for (const t of tails) {
-          const url = `http://${u}@${h}${t}`;
-          it(`host resolves to "${h}" for ${url}`, () => {
-            expect(parseURL(url).host).toBe(h);
-          });
-          if (tails.indexOf(t) === 0 && userinfos.indexOf(u) === 0) {
-            // Keep the total to ~20 by breaking after we've hit representative combos.
-            break;
-          }
-        }
-      }
-    }
-    // oxlint-enable vitest/prefer-each
+
+    const cases = Array.flatMap(hosts, (h) =>
+      Array.flatMap(userinfos, (u) =>
+        Array.map(tails, (t) => ({
+          h,
+          url: `http://${u}@${h}${t}`,
+        }))
+      )
+    );
+
+    it.each(cases)("host resolves to $h for $url", (c) => {
+      expect(parseURL(c.url).host).toStrictEqual(Option.some(c.h));
+    });
   });
 
-  describe("cORR-06: opaque-scheme URIs (mailto:, tel:, urn:, http:foo, sms:)", () => {
-    // RFC 3986 §3: `scheme:opaque-part`. better-ufo surfaces opaque-part as `pathname` (Option A;
-    // Matches WHATWG `new URL("mailto:...").pathname`).
+  describe("opaque-scheme URIs (mailto:, tel:, urn:, http:foo, sms:)", () => {
     it("populates protocol and pathname for mailto:", () => {
-      expect(parseURL("mailto:a@b.com")).toMatchObject({
-        auth: "",
-        hash: "",
-        host: "",
-        pathname: "a@b.com",
-        protocol: "mailto:",
-        search: "",
-      });
+      expect(parseURL("mailto:a@b.com")).toStrictEqual(
+        parsed({ pathname: "a@b.com", protocol: Option.some("mailto:") })
+      );
     });
 
     it("populates protocol and pathname for tel:", () => {
-      expect(parseURL("tel:+1-555-1234")).toMatchObject({
-        auth: "",
-        hash: "",
-        host: "",
-        pathname: "+1-555-1234",
-        protocol: "tel:",
-        search: "",
-      });
+      expect(parseURL("tel:+1-555-1234")).toStrictEqual(
+        parsed({ pathname: "+1-555-1234", protocol: Option.some("tel:") })
+      );
     });
 
     it("populates protocol and pathname for urn: (opaque-part may contain colons)", () => {
-      expect(parseURL("urn:isbn:0451450523")).toMatchObject({
-        auth: "",
-        hash: "",
-        host: "",
-        pathname: "isbn:0451450523",
-        protocol: "urn:",
-        search: "",
-      });
+      expect(parseURL("urn:isbn:0451450523")).toStrictEqual(
+        parsed({ pathname: "isbn:0451450523", protocol: Option.some("urn:") })
+      );
     });
 
     it("populates protocol and pathname for sms:", () => {
-      expect(parseURL("sms:+15551234")).toMatchObject({
-        auth: "",
-        hash: "",
-        host: "",
-        pathname: "+15551234",
-        protocol: "sms:",
-        search: "",
-      });
+      expect(parseURL("sms:+15551234")).toStrictEqual(
+        parsed({ pathname: "+15551234", protocol: Option.some("sms:") })
+      );
     });
 
     it("treats scheme-without-slash as opaque (http:foo)", () => {
-      expect(parseURL("http:foo")).toMatchObject({
-        auth: "",
-        hash: "",
-        host: "",
-        pathname: "foo",
-        protocol: "http:",
-        search: "",
-      });
+      expect(parseURL("http:foo")).toStrictEqual(
+        parsed({ pathname: "foo", protocol: Option.some("http:") })
+      );
     });
 
     it("splits query and fragment from opaque-part when present", () => {
-      expect(parseURL("mailto:a@b.com?subject=hi#frag")).toMatchObject({
-        auth: "",
-        hash: "#frag",
-        host: "",
-        pathname: "a@b.com",
-        protocol: "mailto:",
-        search: "?subject=hi",
-      });
+      expect(parseURL("mailto:a@b.com?subject=hi#frag")).toStrictEqual(
+        parsed({
+          hash: "#frag",
+          pathname: "a@b.com",
+          protocol: Option.some("mailto:"),
+          search: "?subject=hi",
+        })
+      );
     });
 
     it("regression: http://foo still hits the hierarchical branch (host = 'foo')", () => {
-      expect(parseURL("http://foo")).toMatchObject({
-        auth: "",
-        host: "foo",
-        pathname: "",
-        protocol: "http:",
-      });
+      expect(parseURL("http://foo")).toStrictEqual(
+        parsed({ host: Option.some("foo"), protocol: Option.some("http:") })
+      );
     });
 
-    it("regression: data: still uses the special branch and includes .href", () => {
+    it("data: keeps its protocol and pathname", () => {
       const r = parseURL("data:text/plain,x");
-      expect(r.protocol).toBe("data:");
+
+      expect(r.protocol).toStrictEqual(Option.some("data:"));
       expect(r.pathname).toBe("text/plain,x");
-      // The special branch attaches `.href`; the opaque branch does not.
-      expect(r.href).toBe("data:text/plain,x");
+      expect(r.host).toStrictEqual(none());
     });
 
-    // Round-trip: stringifyParsedURL(parseURL(x)) === x for every opaque URL.
     const opaqueRoundtrips = [
       "mailto:a@b.com",
       "tel:+1-555-1234",
@@ -465,16 +317,39 @@ describe("parseURL", () => {
       "data:text/plain,x",
       "mailto:a@b.com?subject=hi#frag",
     ];
+
     it.each(opaqueRoundtrips)("round-trip: stringifyParsedURL(parseURL(%s)) === input", (url) => {
       expect(stringifyParsedURL(parseURL(url))).toBe(url);
+    });
+  });
+
+  it("adds the default protocol only when the input has none", () => {
+    expect(parseURL("a.com/x", "https://")).toStrictEqual(parseURL("https://a.com/x"));
+    expect(parseURL("http://a.com/x", "https://")).toStrictEqual(parseURL("http://a.com/x"));
+  });
+
+  describe("host and protocol presence", () => {
+    it("has a host exactly when it has an authority", () => {
+      expect(parseURL("///x").host).toStrictEqual(Option.some("x"));
+      expect(parseURL("http:///x").host).toStrictEqual(Option.some("x"));
+      expect(parseURL("file:///x").host).toStrictEqual(Option.some(""));
+      expect(parseURL("file:/x").host).toStrictEqual(none());
+    });
+
+    it.each(["/x", "x", "?a"])("has no protocol or host on relative input %s", (input) => {
+      expect(parseURL(input).protocol).toStrictEqual(none());
+      expect(parseURL(input).host).toStrictEqual(none());
     });
   });
 });
 
 describe("parseHost", () => {
   const tests = [
-    { input: "localhost:3000", out: { hostname: "localhost", port: "3000" } },
-    { input: "google.com", out: { hostname: "google.com", port: undefined } },
+    {
+      input: "localhost:3000",
+      out: { hostname: "localhost", port: Option.some("3000") },
+    },
+    { input: "google.com", out: { hostname: "google.com", port: none() } },
   ];
 
   it.each(tests)("$input", (t) => {
@@ -484,89 +359,89 @@ describe("parseHost", () => {
 
 describe("parseFilename", () => {
   const tests = [
-    { input: ["/path/to/filename.ext", false], out: "filename.ext" },
-    { input: ["/path/to/.hidden-file", false], out: ".hidden-file" },
-    { input: ["/path/to/dir/", false], out: undefined },
-    { input: [".", false], out: "." },
-    { input: ["/", false], out: undefined },
-    { input: ["", false], out: undefined },
+    { input: ["/path/to/filename.ext", false], out: Option.some("filename.ext") },
+    { input: ["/path/to/.hidden-file", false], out: Option.some(".hidden-file") },
+    { input: ["/path/to/dir/", false], out: none() },
+    { input: [".", false], out: Option.some(".") },
+    { input: ["/", false], out: none() },
+    { input: ["", false], out: none() },
     {
       input: ["http://example.com/path/to/filename.ext", false],
-      out: "filename.ext",
+      out: Option.some("filename.ext"),
     },
     {
       input: ["http://example.com/path/to/filename.ext?query=true", false],
-      out: "filename.ext",
+      out: Option.some("filename.ext"),
     },
     {
       input: ["http://example.com/path/to/filename.ext#hash", false],
-      out: "filename.ext",
+      out: Option.some("filename.ext"),
     },
     {
       input: ["http://example.com/path/to/filename.ext?query=true#hash", false],
-      out: "filename.ext",
+      out: Option.some("filename.ext"),
     },
     {
       input: ["http://example.com/path/to/filename.ext/?query=true#hash", false],
-      out: undefined,
+      out: none(),
     },
-    { input: ["http://example.com/path/to/dir/", false], out: undefined },
+    { input: ["http://example.com/path/to/dir/", false], out: none() },
     {
       input: ["http://example.com/path/to/dir/?query=true#hash", false],
-      out: undefined,
+      out: none(),
     },
-    { input: ["http://example.com/path/to/dir/#hash", false], out: undefined },
-    { input: ["http://example.com", false], out: undefined },
+    { input: ["http://example.com/path/to/dir/#hash", false], out: none() },
+    { input: ["http://example.com", false], out: none() },
     {
       input: ["ftp://example.com/path/to/filename.ext", false],
-      out: "filename.ext",
+      out: Option.some("filename.ext"),
     },
-    { input: ["file:///path/to/filename.ext", false], out: "filename.ext" },
-    { input: ["/path/to/filename.ext", true], out: "filename.ext" },
-    { input: ["/path/to/.hidden-file", true], out: undefined },
-    { input: ["/path/to/dir/", true], out: undefined },
-    { input: [".", true], out: undefined },
-    { input: ["/", true], out: undefined },
-    { input: ["", true], out: undefined },
+    { input: ["file:///path/to/filename.ext", false], out: Option.some("filename.ext") },
+    { input: ["/path/to/filename.ext", true], out: Option.some("filename.ext") },
+    { input: ["/path/to/.hidden-file", true], out: none() },
+    { input: ["/path/to/dir/", true], out: none() },
+    { input: [".", true], out: none() },
+    { input: ["/", true], out: none() },
+    { input: ["", true], out: none() },
     {
       input: ["http://example.com/path/to/filename.ext", true],
-      out: "filename.ext",
+      out: Option.some("filename.ext"),
     },
     {
       input: ["http://example.com/path/to/filename.ext?query=true", true],
-      out: "filename.ext",
+      out: Option.some("filename.ext"),
     },
     {
       input: ["http://example.com/path/to/filename.ext#hash", true],
-      out: "filename.ext",
+      out: Option.some("filename.ext"),
     },
     {
       input: ["http://example.com/path/to/filename.ext?query=true#hash", true],
-      out: "filename.ext",
+      out: Option.some("filename.ext"),
     },
     {
       input: ["http://example.com/path/to/filename.ext/?query=true#hash", true],
-      out: undefined,
+      out: none(),
     },
-    { input: ["http://example.com/path/to/dir/", true], out: undefined },
+    { input: ["http://example.com/path/to/dir/", true], out: none() },
     {
       input: ["http://example.com/path/to/dir/?query=true#hash", true],
-      out: undefined,
+      out: none(),
     },
-    { input: ["http://example.com/path/to/dir/#hash", true], out: undefined },
-    { input: ["http://example.com", true], out: undefined },
+    { input: ["http://example.com/path/to/dir/#hash", true], out: none() },
+    { input: ["http://example.com", true], out: none() },
     {
       input: ["ftp://example.com/path/to/filename.ext", true],
-      out: "filename.ext",
+      out: Option.some("filename.ext"),
     },
-    { input: ["file:///path/to/filename.ext", true], out: "filename.ext" },
-    { input: ["/path/to/filename.ext/", true], out: undefined },
-    { input: ["/path/to/dir/../filename.ext", true], out: "filename.ext" },
-    { input: ["/path/to/dir/../filename.ext/", true], out: undefined },
+    { input: ["file:///path/to/filename.ext", true], out: Option.some("filename.ext") },
+    { input: ["/path/to/filename.ext/", true], out: none() },
+    { input: ["/path/to/dir/../filename.ext", true], out: Option.some("filename.ext") },
+    { input: ["/path/to/dir/../filename.ext/", true], out: none() },
   ] as const;
 
   it("works", () => {
-    expect(parseFilename("/path/to/filename.ext")).toBe("filename.ext");
+    expect(parseFilename("/path/to/filename.ext")).toStrictEqual(Option.some("filename.ext"));
   });
 
   it.each(tests)("$input", (t) => {
@@ -629,88 +504,86 @@ describe("parseHost — IPv6", () => {
   it("parses a non-IPv6 host:port (control — non-IPv6 fast path)", () => {
     expect(parseHost("example.com:8080")).toStrictEqual({
       hostname: "example.com",
-      port: "8080",
+      port: Option.some("8080"),
     });
   });
 
   it("parses [::1]:8080 as hostname='[::1]' + port='8080'", () => {
     expect(parseHost("[::1]:8080")).toStrictEqual({
       hostname: "[::1]",
-      port: "8080",
+      port: Option.some("8080"),
     });
   });
 
   it("parses [::1] with no port", () => {
     expect(parseHost("[::1]")).toStrictEqual({
       hostname: "[::1]",
-      port: undefined,
+      port: none(),
     });
   });
 
   it("parses [2001:db8::1]:443", () => {
     expect(parseHost("[2001:db8::1]:443")).toStrictEqual({
       hostname: "[2001:db8::1]",
-      port: "443",
+      port: Option.some("443"),
     });
   });
 
   it("parses the unspecified address [::]", () => {
     expect(parseHost("[::]")).toStrictEqual({
       hostname: "[::]",
-      port: undefined,
+      port: none(),
     });
   });
 
   it("preserves the raw input for a malformed unclosed bracket", () => {
-    // No throw; permissive parse. Callers can validate downstream.
     expect(parseHost("[::1")).toStrictEqual({
       hostname: "[::1",
-      port: undefined,
+      port: none(),
     });
   });
 
-  it("returns undefined port for [::1]: with an empty port segment", () => {
-    // Trailing ":" with no digits — treat as no port, do not surface "".
+  it("returns no port for [::1]: with an empty port segment", () => {
     expect(parseHost("[::1]:")).toStrictEqual({
       hostname: "[::1]",
-      port: undefined,
+      port: none(),
     });
   });
 
   it("decodes percent-encoded IPv6 zone ID in the parsed host", () => {
-    // Note: decode() percent-decodes the hostname, so %25 -> % in the returned value.
     expect(parseHost("[fe80::1%25eth0]:80")).toStrictEqual({
       hostname: "[fe80::1%eth0]",
-      port: "80",
+      port: Option.some("80"),
     });
   });
 });
 
-describe("parseHost — CORR-23 anchor", () => {
+describe("parseHost — a port is digits only", () => {
   it("well-formed host:port unchanged", () => {
     expect(parseHost("foo.com:80")).toStrictEqual({
       hostname: "foo.com",
-      port: "80",
+      port: Option.some("80"),
     });
   });
+
   it("bare host unchanged", () => {
     expect(parseHost("foo.com")).toStrictEqual({
       hostname: "foo.com",
-      port: undefined,
+      port: none(),
     });
   });
+
   it("port with non-numeric suffix no longer silently truncates", () => {
-    // Previously: hostname="foo.com", port="80" (dropping "abc").
-    // Now: regex fails to anchor, whole input becomes hostname; port undefined.
     expect(parseHost("foo.com:80abc")).toStrictEqual({
       hostname: "foo.com:80abc",
-      port: undefined,
+      port: none(),
     });
   });
+
   it("empty port suffix returns hostname alone", () => {
     expect(parseHost("foo.com:")).toStrictEqual({
-      hostname: "foo.com:",
-      port: undefined,
+      hostname: "foo.com",
+      port: none(),
     });
   });
 });
@@ -718,6 +591,7 @@ describe("parseHost — CORR-23 anchor", () => {
 describe("parseURL — protocol-relative round-trip", () => {
   it("stringifyParsedURL preserves the leading // authority marker", () => {
     const input = "//cdn.example.com/a?x=1#h";
+
     expect(stringifyParsedURL(parseURL(input))).toBe(input);
   });
 });
@@ -725,65 +599,69 @@ describe("parseURL — protocol-relative round-trip", () => {
 describe("parseURL — IPv6 round-trip", () => {
   it("stringifyParsedURL(parseURL(x)) === x for a bracketed IPv6 URL with port", () => {
     const input = "http://[::1]:8080/x";
+
     expect(stringifyParsedURL(parseURL(input))).toBe(input);
   });
 
   it("stringifyParsedURL(parseURL(x)) === x for a bracketed IPv6 URL without port", () => {
     const input = "http://[::1]/x";
+
     expect(stringifyParsedURL(parseURL(input))).toBe(input);
   });
 
   it("stringifyParsedURL(parseURL(x)) === x for a full IPv6 URL with port", () => {
     const input = "https://[2001:db8::1]:443/api?q=1#top";
+
     expect(stringifyParsedURL(parseURL(input))).toBe(input);
   });
 });
 
-describe("sEC-23: whole-input tab/newline strip (WHATWG step 1)", () => {
+describe("whole-input tab/newline strip (WHATWG step 1)", () => {
   it(String.raw`strips \t from host`, () => {
-    expect(parseURL("http://a\t.b/").host).toBe("a.b");
+    expect(parseURL("http://a\t.b/").host).toStrictEqual(Option.some("a.b"));
   });
+
   it(String.raw`strips \n from host`, () => {
-    expect(parseURL("http://a\n.b/").host).toBe("a.b");
+    expect(parseURL("http://a\n.b/").host).toStrictEqual(Option.some("a.b"));
   });
+
   it(String.raw`strips \r from host`, () => {
-    expect(parseURL("http://a\r.b/").host).toBe("a.b");
+    expect(parseURL("http://a\r.b/").host).toStrictEqual(Option.some("a.b"));
   });
+
   it(String.raw`strips \t from pathname`, () => {
     expect(parseURL("http://a.b/foo\tbar").pathname).toBe("/foobar");
   });
+
   it(String.raw`strips \t from query`, () => {
     expect(parseURL("http://a.b/?x=1\t2").search).toBe("?x=12");
   });
+
   it(String.raw`strips \t from fragment`, () => {
     expect(parseURL("http://a.b/#foo\tbar").hash).toBe("#foobar");
   });
+
   it(String.raw`strips \t from scheme (dangerous-scheme fast path unchanged)`, () => {
-    expect(parseURL("java\nscript:alert(1)").protocol).toBe("javascript:");
+    expect(parseURL("java\nscript:alert(1)").protocol).toStrictEqual(Option.some("javascript:"));
   });
 });
 
 describe("parseFilename edge cases", () => {
-  const cases: [string, { strict?: boolean } | undefined, string | undefined][] = [
-    ["filename.ext", undefined, "filename.ext"],
-    ["filename.ext", { strict: true }, "filename.ext"],
-    ["/filename.ext", undefined, "filename.ext"],
-    ["/a/b.ext", undefined, "b.ext"],
-    ["/a/b.ext", { strict: true }, "b.ext"],
-    ["a/b.ext", undefined, "b.ext"],
-    ["a/b.ext", { strict: true }, "b.ext"],
-    ["no-ext", undefined, "no-ext"],
-    ["no-ext", { strict: true }, undefined],
-    ["", undefined, undefined],
-    ["/", undefined, undefined],
-  ];
-  const labeledCases = cases.map(([input, opts, expected]) => ({
-    expected,
-    input,
-    name: `${JSON.stringify(input)} ${opts?.strict === true ? "(strict)" : ""}`,
-    opts,
-  }));
-  it.each(labeledCases)("$name", ({ input, opts, expected }) => {
-    expect(parseFilename(input, opts)).toBe(expected);
+  const cases = [
+    ["filename.ext", undefined, Option.some("filename.ext")],
+    ["filename.ext", { strict: true }, Option.some("filename.ext")],
+    ["/filename.ext", undefined, Option.some("filename.ext")],
+    ["/a/b.ext", undefined, Option.some("b.ext")],
+    ["/a/b.ext", { strict: true }, Option.some("b.ext")],
+    ["a/b.ext", undefined, Option.some("b.ext")],
+    ["a/b.ext", { strict: true }, Option.some("b.ext")],
+    ["no-ext", undefined, Option.some("no-ext")],
+    ["no-ext", { strict: true }, none()],
+    ["", undefined, none()],
+    ["/", undefined, none()],
+  ] as const;
+
+  it.each(cases)("%j, %j", (input, opts, expected) => {
+    expect(parseFilename(input, opts)).toStrictEqual(expected);
   });
 });

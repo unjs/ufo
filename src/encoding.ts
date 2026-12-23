@@ -1,3 +1,7 @@
+import { Option, Predicate, Result, Schema } from "effect";
+
+import * as Percent from "./_percent";
+import * as Punycode from "./_punycode";
 import type {
   DecodePathResult,
   DecodeQueryResult,
@@ -10,113 +14,84 @@ import type {
   EncodeResult,
   QueryValue,
 } from "./_types";
-import { toASCII } from "./punycode";
-
-const SLASH_RE = /\//gu;
-const PLUS_RE = /\+/gu;
-
-const ENC_PIPE_RE = /%7c/giu;
-const ENC_SPACE_RE = /%20/gu;
-const ENC_SLASH_RE = /%2f/giu;
-const ENC_ENC_SLASH_RE = /%252f/giu;
-const ENC_HASH_RESTORE_RE = /%(?:5e|7b|7d)/giu;
-const ENC_HASH_RESTORE_MAP: Readonly<Record<string, string>> = Object.freeze({
-  "%5e": "^",
-  "%7b": "{",
-  "%7d": "}",
-});
-const RAW_QUERY_ENCODE_RE = /[!#$&'(),/:;=?@|~]/gu;
-const RAW_QUERY_ENCODE_MAP: Readonly<Record<string, string>> = Object.freeze({
-  "!": "%21",
-  "#": "%23",
-  $: "%24",
-  "&": "%26",
-  "'": "%27",
-  "(": "%28",
-  ")": "%29",
-  ",": "%2C",
-  "/": "%2F",
-  ":": "%3A",
-  ";": "%3B",
-  "=": "%3D",
-  "?": "%3F",
-  "@": "%40",
-  "|": "%7C",
-  "~": "%7E",
-});
-const RAW_PATH_ENCODE_RE = /[#&+?]/gu;
-const RAW_PATH_ENCODE_MAP: Readonly<Record<string, string>> = Object.freeze({
-  "#": "%23",
-  "&": "%26",
-  "+": "%2B",
-  "?": "%3F",
-});
-function lookupCaseInsensitive(table: Readonly<Record<string, string>>, match: string): string {
-  return table[match.toLowerCase()] ?? match;
-}
 
 export function encode<const S extends string>(text: S): EncodeResult<S>;
 export function encode(text: string | number): string;
 /**
- * Encodes characters that need to be encoded in the path, search and hash
- * sections of the URL.
+ * Encodes text for any part of a URL. Characters with a meaning in a URL, such as `/` and `?`, stay.
  *
- * @group encoding_utils
+ * A lone surrogate becomes U+FFFD, as in `URLSearchParams`, so this never throws.
  *
- * @param text - string to encode
- * @returns encoded string
+ * @example
+ *
+ * ```js
+ * encode("/a b"); // "/a%20b"
+ * ```
+ *
+ * @group encoding
  */
 export function encode(text: string | number): string {
-  return encodeURI(`${text}`).replace(ENC_PIPE_RE, "|");
+  return encodeURI(`${text}`.toWellFormed()).replaceAll("%7C", "|");
 }
 
 export function encodeHash<const S extends string>(text: S): EncodeHashResult<S>;
 export function encodeHash(text: string): string;
 /**
- * Encodes characters that need to be encoded in the hash section of the URL.
+ * Encodes text for the fragment.
  *
- * @group encoding_utils
+ * @example
  *
- * @param text - string to encode
- * @returns encoded string
+ * ```js
+ * encodeHash("a b{c}"); // "a%20b{c}"
+ * ```
+ *
+ * @group encoding
  */
 export function encodeHash(text: string): string {
-  return encode(text).replace(ENC_HASH_RESTORE_RE, (m) =>
-    lookupCaseInsensitive(ENC_HASH_RESTORE_MAP, m),
-  );
+  return encode(text).replaceAll(/%(?:5E|7B|7D)/gu, decodeURIComponent);
 }
+
+const encodeJson = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
+
+const isNested = (input: QueryValue): input is Extract<QueryValue, object> =>
+  Predicate.isObjectOrArray(input);
+
+/** Only an object that contains itself fails. That is a bug in the caller, so it throws. */
+const toText = (input: QueryValue): string =>
+  isNested(input) ? Result.getOrThrow(encodeJson(input)) : String(input);
 
 export function encodeQueryValue<const S extends string>(input: S): EncodeQueryResult<S>;
 export function encodeQueryValue(input: QueryValue): string;
 /**
- * Encodes characters that need to be encoded for query values in the query
- * section of the URL.
+ * Encodes a query value with the same result as `URLSearchParams`. An object is written as JSON.
  *
- * @group encoding_utils
+ * @example
  *
- * @param input - string to encode
- * @returns encoded string
+ * ```js
+ * encodeQueryValue("a b&c"); // "a+b%26c"
+ * encodeQueryValue({ a: 1 }); // "%7B%22a%22%3A1%7D"
+ * ```
+ *
+ * @group encoding
  */
 export function encodeQueryValue(input: QueryValue): string {
-  return (
-    encode(typeof input === "string" ? input : JSON.stringify(input))
-      .replace(PLUS_RE, "%2B")
-      .replace(ENC_SPACE_RE, "+")
-      // After encodeURI. `*` is in the map for parity but maps to itself (spec-exempt).
-      .replace(RAW_QUERY_ENCODE_RE, (c) => RAW_QUERY_ENCODE_MAP[c] ?? c)
-  );
+  return encode(toText(input))
+    .replaceAll(/[!#$&'()+,/:;=?@|~]/gu, Percent.percentEncode)
+    .replaceAll("%20", "+");
 }
 
 export function encodeQueryKey<const S extends string>(text: S): EncodeQueryResult<S>;
 export function encodeQueryKey(text: string | number): string;
 /**
- * Encodes characters that need to be encoded for query values in the query
- * section of the URL and also encodes the `=` character.
+ * Encodes a query key. Keys and values have the same encoding.
  *
- * @group encoding_utils
+ * @example
  *
- * @param text - string to encode
- * @returns The percent-encoded query key string.
+ * ```js
+ * encodeQueryKey("a=b"); // "a%3Db"
+ * ```
+ *
+ * @group encoding
  */
 export function encodeQueryKey(text: string | number): string {
   return encodeQueryValue(text);
@@ -125,119 +100,156 @@ export function encodeQueryKey(text: string | number): string {
 export function encodePath<const S extends string>(text: S): EncodePathResult<S>;
 export function encodePath(text: string | number): string;
 /**
- * Encodes characters that need to be encoded in the path section of the URL.
+ * Encodes a path. `/` stays, and so does an encoded slash (`%2F`).
  *
- * @group encoding_utils
+ * @example
  *
- * @param text - string to encode
- * @returns encoded string
+ * ```js
+ * encodePath("/a b?"); // "/a%20b%3F"
+ * ```
+ *
+ * @group encoding
  */
 export function encodePath(text: string | number): string {
   return encode(text)
-    .replace(ENC_ENC_SLASH_RE, "%2F")
-    .replace(RAW_PATH_ENCODE_RE, (c) => RAW_PATH_ENCODE_MAP[c] ?? c);
+    .replaceAll(/%252f/giu, "%2F")
+    .replaceAll(/[#&+?]/gu, Percent.percentEncode);
 }
 
 export function encodeParam<const S extends string>(text: S): EncodeParamResult<S>;
 export function encodeParam(text: string | number): string;
 /**
- * Encodes characters that need to be encoded in the path section of the URL as a
- * param. This function encodes everything `encodePath` does plus the
- * slash (`/`) character.
+ * Encodes one path segment. `/` is encoded too, so the text cannot become two segments.
  *
- * @group encoding_utils
+ * It does not change `.` and `..`, which browsers resolve even when they are encoded.
  *
- * @param text - string to encode
- * @returns encoded string
+ * @example
+ *
+ * ```js
+ * encodeParam("a/b"); // "a%2Fb"
+ * ```
+ *
+ * @group encoding
  */
 export function encodeParam(text: string | number): string {
-  return encodePath(text).replace(SLASH_RE, "%2F");
+  return encode(text).replaceAll(/[#&+/?]/gu, Percent.percentEncode);
 }
+
+const decodeUriComponent = Option.liftThrowable(decodeURIComponent);
 
 export function decode(): "";
 export function decode<const S extends string>(text: S): DecodeResult<S>;
 export function decode(text?: string | number): string;
 /**
- * Decodes text using `decodeURIComponent`. Returns the original text if it
- * fails.
+ * Decodes percent-encoded text. Text with a malformed escape comes back unchanged.
  *
- * @group encoding_utils
+ * @example
  *
- * @param text - string to decode
- * @returns decoded string
+ * ```js
+ * decode("a%20b"); // "a b"
+ * decode("100%"); // "100%"
+ * ```
+ *
+ * @group encoding
  */
 export function decode(text: string | number = ""): string {
-  try {
-    return decodeURIComponent(`${text}`);
-  } catch {
-    return `${text}`;
-  }
+  return Option.getOrElse(decodeUriComponent(`${text}`), () => `${text}`);
 }
 
 export function decodePath<const S extends string>(text: S): DecodePathResult<S>;
 export function decodePath(text: string): string;
 /**
- * Decodes path section of URL (consistent with encodePath for slash encoding).
+ * Decodes a path. An encoded slash stays encoded, so the number of segments does not change.
  *
- * @group encoding_utils
+ * @example
  *
- * @param text - string to decode
- * @returns decoded string
+ * ```js
+ * decodePath("/a%2Fb%20c"); // "/a%2Fb c"
+ * ```
+ *
+ * @group encoding
  */
 export function decodePath(text: string): string {
-  return decode(text.replace(ENC_SLASH_RE, "%252F"));
-}
-
-export function decodeQueryKey<const S extends string>(text: S): DecodeQueryResult<S>;
-export function decodeQueryKey(text: string): string;
-/**
- * Decodes query key (consistent with `encodeQueryKey` for plus encoding).
- *
- * @group encoding_utils
- *
- * @param text - string to decode
- * @returns decoded string
- */
-export function decodeQueryKey(text: string): string {
-  return decode(text.replace(PLUS_RE, " "));
+  return decode(text.replaceAll(/%2f/giu, "%252F"));
 }
 
 export function decodeQueryValue<const S extends string>(text: S): DecodeQueryResult<S>;
 export function decodeQueryValue(text: string): string;
 /**
- * Decodes query value (consistent with `encodeQueryValue` for plus encoding).
+ * Decodes a query value. `+` is a space.
  *
- * @group encoding_utils
+ * @example
  *
- * @param text - string to decode
- * @returns decoded string
+ * ```js
+ * decodeQueryValue("a+b%26c"); // "a b&c"
+ * ```
+ *
+ * @group encoding
  */
 export function decodeQueryValue(text: string): string {
-  return decode(text.replace(PLUS_RE, " "));
+  return decode(text.replaceAll("+", " "));
 }
 
-const HOST_STRUCTURAL_RE = /[/?#@]/gu;
-const HOST_STRUCTURAL_ENCODE: Readonly<Record<string, string>> = Object.freeze({
-  "#": "%23",
-  "/": "%2F",
-  "?": "%3F",
-  "@": "%40",
-});
-function encodeHostStructural(c: string): string {
-  return HOST_STRUCTURAL_ENCODE[c] ?? c;
+export function decodeQueryKey<const S extends string>(text: S): DecodeQueryResult<S>;
+export function decodeQueryKey(text: string): string;
+/**
+ * Decodes a query key. Keys and values have the same encoding.
+ *
+ * @example
+ *
+ * ```js
+ * decodeQueryKey("a+b"); // "a b"
+ * ```
+ *
+ * @group encoding
+ */
+export function decodeQueryKey(text: string): string {
+  return decodeQueryValue(text);
 }
+
+/** The longest domain name. A longer label is no domain, and Punycode would take quadratic time. */
+const MAX_LABEL_LENGTH = 255;
+
+const encodeLabel = (label: string): string => {
+  if (/^\p{ASCII}*$/u.test(label)) {
+    return label;
+  }
+
+  return label.length > MAX_LABEL_LENGTH
+    ? encodeURIComponent(label)
+    : `xn--${Punycode.encodePunycode(label)}`;
+};
 
 export function encodeHost(): "";
 export function encodeHost<const S extends string>(name: S): EncodeHostResult<S>;
 export function encodeHost(name?: string): string;
 /**
- * Encodes hostname with punycode encoding, then percent-encodes the four
- * authority-structural characters (`/`, `?`, `#`, `@`) so a decoded host
- * cannot leak into path/query/fragment/userinfo slots when the host is
- * re-serialized (SEC-20: normalizeURL host round-trip).
+ * Encodes a host as browsers write it: lower case, with Punycode for text that is not ASCII. A
+ * character that would end the host early, such as `/` or `@`, is percent-encoded.
  *
- * @group encoding_utils
+ * @example
+ *
+ * ```js
+ * encodeHost("Müller.de"); // "xn--mller-kva.de"
+ * encodeHost("evil.com/path"); // "evil.com%2Fpath"
+ * ```
+ *
+ * @group encoding
  */
 export function encodeHost(name = ""): string {
-  return toASCII(name).replace(HOST_STRUCTURAL_RE, encodeHostStructural);
+  const labels = name
+    .toWellFormed()
+    // These become `%`, which must not start an escape.
+    .replaceAll(/[\uFE6A\uFF05]/gu, "%25")
+    .normalize("NFKC")
+    .toLowerCase()
+    .normalize("NFC")
+    // Domain names ignore invisible characters, except the two joiners.
+    .replaceAll(/[\p{Default_Ignorable_Code_Point}--[\u200C\u200D]]/gv, "")
+    .split(/[.\u3002]/u);
+
+  return Percent.encodeHostDelimiters(labels.map(encodeLabel).join(".")).replaceAll(
+    /%[\da-f]{2}/gu,
+    (triplet) => triplet.toUpperCase()
+  );
 }

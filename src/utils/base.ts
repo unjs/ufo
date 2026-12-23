@@ -1,96 +1,98 @@
+import { Option, Predicate } from "effect";
+
+import * as Split from "../_split";
 import type { WithBaseResult, WithoutBaseResult } from "../_types";
+import * as DataLast from "./_data-last";
+import * as Modify from "./_modify";
+import * as Join from "./join";
+import * as Predicates from "./predicates";
 import type { JoinURLOptions } from "./protocol";
-import { hasProtocol } from "./protocol";
-import { normalizeProtocolRelative } from "./_modify";
-import { joinURL } from "./join";
-import { isEmptyURL } from "./predicates";
-import { withoutTrailingSlash } from "./slash";
+import * as Protocol from "./protocol";
+import * as Slash from "./slash";
 
-const URL_BOUNDARY_CHARS = new Set(["/", "?", "#"]);
+/** What follows the base, if the base ends at a boundary: `/foo` is not a base of `/foobar`. */
+const afterBase = (input: string, base: string): Option.Option<string> => {
+  const prefix = Slash.withoutTrailingSlash(base);
+  const rest = input.slice(prefix.length);
 
-function isAtBaseBoundary(input: string, baseLen: number): boolean {
-  if (input.length === baseLen) {
-    return true;
-  }
-  const char = input[baseLen];
-  return char !== undefined && URL_BOUNDARY_CHARS.has(char);
-}
+  return input.startsWith(prefix) && /^(?:[/?#]|$)/u.test(rest) ? Option.some(rest) : Option.none();
+};
 
+const changeBase = (input: string, base: string, options?: JoinURLOptions): string => {
+  const path = Modify.normalizeProtocolRelative(input, base, options);
+
+  return Predicates.isEmptyURL(base) ||
+    Protocol.hasProtocol(input) ||
+    Option.isSome(afterBase(path, base))
+    ? path
+    : Join.joinURL(Slash.withoutTrailingSlash(base), path);
+};
+
+export function withBase<const Base extends string>(
+  base: Base
+): <const Input extends string>(input: Input) => WithBaseResult<Input, Base>;
+export function withBase(base: string, options: JoinURLOptions): (input: string) => string;
 export function withBase<const Input extends string, const Base extends string>(
   input: Input,
-  base: Base,
+  base: Base
 ): WithBaseResult<Input, Base>;
-export function withBase(input: string, base: string, opts?: JoinURLOptions): string;
+export function withBase(input: string, base: string, options?: JoinURLOptions): string;
 /**
- * Ensures the URL or pathname starts with base.
+ * Puts a base before a path, unless it is already there. An absolute URL stays as it is.
  *
- * If input already starts with base, it will not be added again.
+ * A path such as `//evil.com` would become a host, so its leading slashes are collapsed. Pass
+ * `{ allowProtocolRelative: true }` if you mean the host.
  *
  * @example
  *
  * ```js
  * withBase("/foo/bar", "/foo"); // "/foo/bar"
- *
  * withBase("/foo/bar", "/baz"); // "/baz/foo/bar"
- *
- * // Leading "//" is normalized (SEC-02 open-redirect hardening):
- * withBase("//attacker.com/x", "/"); // "/attacker.com/x"
- * // Opt-out is available for callers who genuinely want a protocol-relative URL:
- * withBase("//host/x", "/", { allowProtocolRelative: true }); // "//host/x"
+ * withBase("//evil.com/x", "/"); // "/evil.com/x"
  * ```
  *
- * @param input - The URL or pathname.
- * @param base - The base path to prepend.
- * @param [opts] - Options controlling open-redirect hardening.
- * @returns The URL with the base prepended (or unchanged if already present).
- * @group utils
+ * @group paths
  */
-export function withBase(input: string, base: string, opts?: JoinURLOptions): string {
-  if (isEmptyURL(base) || hasProtocol(input)) {
-    return normalizeProtocolRelative(input, base, opts);
-  }
-  const normalizedInput = normalizeProtocolRelative(input, base, opts);
-  const baseNorm = withoutTrailingSlash(base);
-  if (normalizedInput.startsWith(baseNorm) && isAtBaseBoundary(normalizedInput, baseNorm.length)) {
-    // Boundary chars: "/", "?", "#" — fragment must not defeat the check.
-    return normalizedInput;
-  }
-  return joinURL(baseNorm, normalizedInput);
+export function withBase(
+  inputOrBase: string,
+  baseOrOptions?: string | JoinURLOptions,
+  options?: JoinURLOptions
+): string | ((input: string) => string) {
+  return Predicate.isString(baseOrOptions)
+    ? changeBase(inputOrBase, baseOrOptions, options)
+    : (input) => changeBase(input, inputOrBase, baseOrOptions);
 }
 
+const stripBase = (input: string, base: string): string =>
+  Predicates.isEmptyURL(base)
+    ? input
+    : Option.match(afterBase(input, base), {
+        onNone: () => input,
+        onSome: (rest) => Split.collapseLeadingSlashes(Slash.withLeadingSlash(rest)),
+      });
+
+export function withoutBase<const Base extends string>(
+  base: Base
+): <const Input extends string>(input: Input) => WithoutBaseResult<Input, Base>;
 export function withoutBase<const Input extends string, const Base extends string>(
   input: Input,
-  base: Base,
+  base: Base
 ): WithoutBaseResult<Input, Base>;
 export function withoutBase(input: string, base: string): string;
 /**
- * Removes the base from the URL or pathname.
- *
- * If input does not start with base, it will not be removed.
+ * Removes a base from a path. A path without that base stays as it is.
  *
  * @example
  *
  * ```js
  * withoutBase("/foo/bar", "/foo"); // "/bar"
+ * withoutBase("/foobar", "/foo"); // "/foobar"
  * ```
  *
- * @param input - The URL or pathname.
- * @param base - The base path to remove.
- * @returns The URL with the base removed (or unchanged if not present).
- * @group utils
+ * @group paths
  */
-export function withoutBase(input: string, base: string): string {
-  if (isEmptyURL(base)) {
-    return input;
-  }
-  const baseNorm = withoutTrailingSlash(base);
-  if (!input.startsWith(baseNorm)) {
-    return input;
-  }
-  // Boundary chars: "/", "?", "#" — fragment must not defeat the check.
-  if (!isAtBaseBoundary(input, baseNorm.length)) {
-    return input;
-  }
-  const trimmed = input.slice(baseNorm.length).replace(/^\/+/u, "");
-  return `/${trimmed}`;
+export function withoutBase(
+  ...parameters: DataLast.DataLastArguments<string>
+): string | ((input: string) => string) {
+  return DataLast.applyDataLast(parameters, stripBase);
 }

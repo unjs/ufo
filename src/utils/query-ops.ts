@@ -1,3 +1,5 @@
+import { Record } from "effect";
+
 import type {
   FilterQueryResult,
   GetQueryResult,
@@ -5,49 +7,64 @@ import type {
   WithQueryResult,
   WithoutQuery,
 } from "../_types";
+import * as Parse from "../parse";
 import type { ParsedQuery, QueryObject } from "../query";
-import { parseURL } from "../parse";
-import { parseQuery, stringifyQuery } from "../query";
-import { modifyParsedURL } from "./_modify";
+import * as Query from "../query";
+import * as DataLast from "./_data-last";
+import * as Modify from "./_modify";
 
+type QueryPredicate = (key: string, value: string | string[]) => boolean;
+
+const changeQuery = (input: string, query: QueryObject): string =>
+  Modify.modifyParsedURL(input, ({ search }) => ({
+    search: Query.stringifyQuery({ ...Query.parseQuery(search), ...query }),
+  }));
+
+export function withQuery<const Q extends QueryObject>(
+  query: Q
+): <const Input extends string>(input: Input) => WithQueryResult<Input, Q>;
 export function withQuery<const Input extends string, const Q extends QueryObject>(
   input: Input,
-  query: Q,
+  query: Q
 ): WithQueryResult<Input, Q>;
 export function withQuery(input: string, query: QueryObject): string;
 /**
- * Add/Replace the query section of the URL.
+ * Adds or replaces query parameters. `undefined` removes one.
  *
  * @example
  *
  * ```js
- * withQuery("/foo?page=a", { token: "secret" }); // "/foo?page=a&token=secret"
+ * withQuery("/foo?page=1", { token: "secret" }); // "/foo?page=1&token=secret"
+ * withQuery("/foo?page=1", { page: undefined }); // "/foo"
  * ```
  *
- * @param input - The URL string.
- * @param query - Query parameters to merge into the URL.
- * @returns The URL with the query parameters applied.
- * @group utils
+ * @group query
  */
-export function withQuery(input: string, query: QueryObject): string {
-  return modifyParsedURL(input, (parsed) => {
-    parsed.search = stringifyQuery({
-      ...parseQuery(parsed.search),
-      ...query,
-    });
-  });
+export function withQuery(
+  ...parameters: DataLast.DataLastArguments<QueryObject>
+): string | ((input: string) => string) {
+  return DataLast.applyDataLast(parameters, changeQuery);
 }
 
+const keepQuery = (input: string, predicate: QueryPredicate): string =>
+  input.includes("?")
+    ? Modify.modifyParsedURL(input, ({ search }) => ({
+        search: Query.stringifyQuery(
+          Record.filter(Query.parseQuery(search), (value, key) => predicate(key, value))
+        ),
+      }))
+    : input;
+
+export function filterQuery(
+  predicate: QueryPredicate
+): <const S extends string>(input: S) => FilterQueryResult<S>;
 export function filterQuery<const S extends string>(
   input: S,
-  predicate: (key: string, value: string | string[]) => boolean,
+  predicate: QueryPredicate
 ): FilterQueryResult<S>;
-export function filterQuery(
-  input: string,
-  predicate: (key: string, value: string | string[]) => boolean,
-): string;
+export function filterQuery(input: string, predicate: QueryPredicate): string;
 /**
- * Filters the query section of the URL, keeping only entries for which `predicate` returns `true`.
+ * Keeps only the query parameters for which the predicate returns `true`.
  *
  * @example
  *
@@ -55,81 +72,46 @@ export function filterQuery(
  * filterQuery("/foo?bar=1&baz=2", (key) => key !== "bar"); // "/foo?baz=2"
  * ```
  *
- * @param input - The URL string to filter.
- * @param predicate - A function that returns `true` for entries to keep.
- * @returns The URL with only the query entries passing the predicate.
- * @group utils
+ * @group query
  */
 export function filterQuery(
-  input: string,
-  predicate: (key: string, value: string | string[]) => boolean,
-): string {
-  if (!input.includes("?")) {
-    return input;
-  }
-  return modifyParsedURL(input, (parsed) => {
-    const query = parseQuery(parsed.search);
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Object.create returns any
-    const filteredQuery: ParsedQuery = Object.create(
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- getPrototypeOf return is any
-      Object.getPrototypeOf(query) as object | null,
-    ) as ParsedQuery;
-    for (const key of Object.keys(query)) {
-      const value = query[key];
-      if (value !== undefined && predicate(key, value)) {
-        filteredQuery[key] = value;
-      }
-    }
-    parsed.search = stringifyQuery(filteredQuery);
-  });
+  ...parameters: DataLast.DataLastArguments<QueryPredicate>
+): string | ((input: string) => string) {
+  return DataLast.applyDataLast(parameters, keepQuery);
 }
 
-// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- public API: callers can specify return type
 export function getQuery<const S extends string>(input: S): GetQueryResult<S>;
-// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- public API: callers can specify return type
-export function getQuery<T extends ParsedQuery = ParsedQuery>(input: string): T;
 export function getQuery(input: string): ParsedQuery;
 /**
- * Parses and decodes the query object of an input URL into an object.
+ * Parses the query of a URL. See `parseQuery` for the rules.
  *
  * @example
  *
  * ```js
- * getQuery("http://foo.com/foo?test=123&unicode=%E5%A5%BD");
- * // { test: "123", unicode: "好" }
+ * getQuery("http://foo.com/foo?test=123&unicode=%E5%A5%BD"); // { test: "123", unicode: "好" }
  * ```
- * @param input - The URL string to parse.
- * @returns The parsed query object.
- * @group utils
+ *
+ * @group query
  */
 export function getQuery(input: string): ParsedQuery {
-  return parseQuery(parseURL(input).search);
+  return Query.parseQuery(Parse.parseURL(input).search);
 }
 
 export function withoutQuery<const S extends string>(input: S): Refine<S, WithoutQuery<S>>;
 export function withoutQuery(input: string): string;
 /**
- * Removes the query string from a URL, preserving path and fragment.
+ * Removes the query. The path and fragment stay.
  *
  * @example
  *
  * ```js
- * withoutQuery("https://a.com/b?x=1#h")
- * // Returns "https://a.com/b#h"
+ * withoutQuery("https://a.com/b?x=1#h"); // "https://a.com/b#h"
  * ```
  *
- * @param input - The URL string.
- * @returns The URL with the query string removed.
- * @group utils
+ * @group query
  */
 export function withoutQuery(input: string): string {
-  const qIdx = input.indexOf("?");
-  if (qIdx === -1) {
-    return input;
-  }
-  const hIdx = input.indexOf("#", qIdx);
-  if (hIdx === -1) {
-    return input.slice(0, qIdx);
-  }
-  return input.slice(0, qIdx) + input.slice(hIdx);
+  const { hash, pathname } = Parse.parsePath(input);
+
+  return pathname + hash;
 }

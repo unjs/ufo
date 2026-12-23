@@ -1,57 +1,67 @@
+# Stages a release on npm. A maintainer then approves it with 2FA:
+# `npm stage approve <id>`, or the package page on npmjs.com.
 name: publish
 
 on:
   push:
     tags:
-      - "v[0-9]+.[0-9]+.[0-9]*"
+      # No prereleases: npm refuses to stage one without its own dist-tag.
+      - "v[0-9]+.[0-9]+.[0-9]+"
 
 permissions:
   contents: read
-  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
 
 jobs:
-  check:
+  # No cache here: a poisoned cache could change what is released.
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: voidzero-dev/setup-vp@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version-file: package.json
-          cache: true
-          sfw: true
+          persist-credentials: false
 
-      - uses: actions/cache@v6
+      - name: The tag matches package.json
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version package.json)"
+
+      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
         with:
-          path: |
-            node_modules/.vite
-            node_modules/.cache/knip
-          key: ${{ runner.os }}-publish-vite-${{ hashFiles('pnpm-lock.yaml', 'vite.config.ts', 'knip.json') }}
-          restore-keys: |
-            ${{ runner.os }}-publish-vite-
+          cache: false
 
       - run: vp run test
-      - run: vp run build
+      - run: vp pm pack
 
-  publish:
-    needs: check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: better-ufo-*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job that can sign in to npm. It installs nothing, so no dependency runs next to the token.
+  stage:
+    needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write # npm trusted publishing
     environment:
       name: npm
-      url: https://www.npmjs.com/package/better-ufo
+      url: https://npmx.dev/package/better-ufo
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: voidzero-dev/setup-vp@v1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          node-version-file: package.json
-          cache: true
-          sfw: true
+          name: package
+
+      # Staging needs npm 11.15 or later, which this Node.js version has.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
           registry-url: https://registry.npmjs.org
+          package-manager-cache: false
 
-      - name: Activate Corepack pnpm@11.10.0 (matches package.json packageManager pin)
-        run: |
-          corepack enable
-          corepack prepare pnpm@11.10.0 --activate
-
-      - run: pnpm publish --access public --provenance --no-git-checks
+      - run: npm stage publish ./better-ufo-*.tgz --access public --provenance

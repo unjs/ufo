@@ -4,7 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -13,27 +15,20 @@ concurrency:
 jobs:
   runtime:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         node: [22, 24, 26]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: voidzero-dev/setup-vp@v1
+      - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
         with:
           node-version: ${{ matrix.node }}
           cache: true
-          sfw: true
-
-      - uses: actions/cache@v6
-        with:
-          path: |
-            node_modules/.vite
-            node_modules/.cache/knip
-          key: ${{ runner.os }}-node${{ matrix.node }}-vite-${{ hashFiles('pnpm-lock.yaml', 'vite.config.ts', 'knip.json') }}
-          restore-keys: |
-            ${{ runner.os }}-node${{ matrix.node }}-vite-
 
       - run: vp run test
       - run: vp run build

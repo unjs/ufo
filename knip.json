@@ -1,8 +1,8 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/index.ts!", "scripts/*.ts"],
-  "project": ["src/**/*.ts!", "scripts/**/*.ts", "tests/**/*.ts"],
-  "ignoreDependencies": ["@arethetypeswrong/core", "publint"],
+  "entry": ["src/index.ts!"],
+  "project": ["src/**/*.ts!", "tests/**/*.ts"],
+  "ignoreDependencies": ["@arethetypeswrong/core", "@effect/language-service", "publint"],
   "rules": {
     "cycles": "error"
   }

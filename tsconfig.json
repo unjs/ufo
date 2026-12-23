@@ -1,11 +1,11 @@
 {
-  "$schema": "https://www.schemastore.org/tsconfig",
+  "$schema": "./node_modules/@effect/tsgo/schema.json",
   "compilerOptions": {
     "target": "ESNext",
     "lib": ["ESNext", "DOM"],
     "moduleDetection": "force",
     "module": "esnext",
-    "types": ["node"],
+    "types": [],
     "strict": true,
     "allowUnreachableCode": false,
     "allowUnusedLabels": false,
@@ -24,7 +24,15 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
     "noErrorTruncation": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "allowedUnstableApis": ["@effect/vitest", "effect/http/Url"],
+        "ignoreEffectWarningsInTscExitCode": false,
+        "namespaceImportPackages": ["effect"]
+      }
+    ]
   },
-  "include": ["src", "tests", "vite.config.ts", "scripts"]
+  "include": ["src", "tests", "vite.config.ts"]
 }

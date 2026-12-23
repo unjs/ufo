@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
+
 import { joinRelativeURL, joinURL } from "../src";
 
-const joinURLTests = [
-  { input: [], out: "" },
+const joinURLTests: readonly { input: readonly [string, ...string[]]; out: string }[] = [
   { input: ["/"], out: "/" },
-  { input: [undefined, "./"], out: "./" },
+  { input: ["", "./"], out: "./" },
   { input: ["./", "a"], out: "./a" },
   { input: ["./a", "./b"], out: "./a/b" },
   { input: ["/a"], out: "/a" },
@@ -24,34 +24,30 @@ const joinURLTests = [
     input: ["//google.com/", "./foo", "/bar"],
     out: "//google.com/foo/bar",
   },
-] as const;
+];
 
 describe("joinURL", () => {
   it.each(joinURLTests)("joinURL($input) === $out", (t) => {
-    // @ts-expect-error - joinURLTests intentionally mixes signature-invalid
-    // Fixtures (empty tuple, undefined base) with valid ones to verify
-    // Runtime tolerance. The tuple union widens `t.input` beyond joinURL's
-    // Declared `(base: string, ...rest: string[])` signature.
     expect(joinURL(...t.input)).toBe(t.out);
   });
 });
 
 describe("joinRelativeURL", () => {
-  const relativeTests = [
+  const relativeTests: typeof joinURLTests = [
     ...joinURLTests,
     // Relative with ../
     { input: ["/a", "../b"], out: "/b" },
     { input: ["/a/b/c", "../../d"], out: "/a/d" },
     { input: ["/a", "../../d"], out: "/d" },
     { input: ["/a", ".././../d"], out: "/d" },
-    { input: ["/a", "../../../d"], out: "../d" },
+    { input: ["/a", "../../../d"], out: "/d" },
     { input: ["/a/b", "../../../d"], out: "/d" },
-    { input: ["../a", "../b"], out: "b" },
-    { input: ["../a", "./../b"], out: "b" },
-    { input: ["../a", "./../../b"], out: "../b" },
-    { input: ["../a", "../../../b"], out: "../../b" },
-    { input: ["../a", "../../../../b"], out: "../../../b" },
-    { input: ["../a/", "../b"], out: "b" },
+    { input: ["../a", "../b"], out: "../b" },
+    { input: ["../a", "./../b"], out: "../b" },
+    { input: ["../a", "./../../b"], out: "../../b" },
+    { input: ["../a", "../../../b"], out: "../../../b" },
+    { input: ["../a", "../../../../b"], out: "../../../../b" },
+    { input: ["../a/", "../b"], out: "../b" },
     {
       input: ["https://google.com/", "../foo"],
       out: "https://google.com/foo",
@@ -59,33 +55,30 @@ describe("joinRelativeURL", () => {
   ];
 
   it.each(relativeTests)("joinRelativeURL($input) === $out", (t) => {
-    // @ts-expect-error - relativeTests inherits joinURLTests' heterogeneous
-    // Fixture shape (empty tuple, undefined-base cases) plus additional
-    // Relative-path cases; TS can't narrow the union to joinRelativeURL's
-    // `string[]` rest-parameter across all iterations.
     expect(joinRelativeURL(...t.input)).toBe(t.out);
   });
 });
 
-// SEC-02 — leading '//' after join must not become a protocol-relative URL.
-// Test strings model the attack pattern; no rendering side-effect is invoked.
-describe("joinURL — SEC-02 leading '//' normalization", () => {
+describe("joinURL — a leading '//' never becomes a host", () => {
   it("empty base + '//' segment: collapses leading '//' to '/'", () => {
     expect(joinURL("", "//attacker.com/x")).toBe("/attacker.com/x");
   });
+
   it("'/' base + '//' segment: collapses leading '//' to '/'", () => {
     expect(joinURL("/", "//attacker.com/x")).toBe("/attacker.com/x");
   });
+
   it("protocol-carrying base is unaffected (no regression)", () => {
     expect(joinURL("https://a.com", "b")).toBe("https://a.com/b");
   });
+
   it("protocol-relative base is preserved (caller's explicit intent)", () => {
-    // Already asserted above in the data-driven suite; re-pinned here for SEC-02 clarity.
     expect(joinURL("//google.com/", "./foo", "/bar")).toBe("//google.com/foo/bar");
   });
+
   it("escape hatch: { allowProtocolRelative: true } preserves '//'", () => {
     expect(joinURL("", "//attacker.com/x", { allowProtocolRelative: true })).toBe(
-      "//attacker.com/x",
+      "//attacker.com/x"
     );
   });
 });

@@ -1,10 +1,14 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended"],
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "labels": ["dependencies"],
   "schedule": ["before 9am on monday"],
   "prConcurrentLimit": 5,
   "packageRules": [
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions"
+    },
     {
       "matchDepTypes": ["devDependencies"],
       "matchUpdateTypes": ["minor", "patch"],
@@ -14,26 +18,25 @@
     },
     {
       "matchPackageNames": [
+        "vite-plus",
         "vitest",
         "@vitest/coverage-v8",
         "typescript",
-        "eslint",
-        "@antfu/eslint-config",
-        "tsdown"
+        "effect",
+        "@effect/tsgo",
+        "@effect/vitest",
+        "tsrs"
       ],
       "automerge": false,
       "labels": ["needs-review"],
-      "reviewers": ["silverfish2525"]
-    },
-    {
-      "matchDepTypes": ["dependencies"],
-      "enabled": false,
-      "description": "better-ufo has zero runtime dependencies; alert if this ever changes"
+      "reviewers": ["silverfish2525"],
+      "groupName": "effect and toolchain"
     }
   ],
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": ["before 9am on the first day of the month"],
-    "automerge": true
-  }
+    "automerge": false
+  },
+  "minimumReleaseAge": "7 days"
 }

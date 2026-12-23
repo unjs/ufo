@@ -1,3 +1,7 @@
+import { Option, Result, Schema, String } from "effect";
+
+import * as Percent from "../_percent";
+import * as Split from "../_split";
 import type {
   Refine,
   WithHostResult,
@@ -6,180 +10,171 @@ import type {
   WithoutHost,
   WithoutPortResult,
 } from "../_types";
-import { parseURL, stringifyParsedURL } from "../parse";
-import { hasProtocol } from "./protocol";
+import * as Errors from "../errors";
+import * as Parse from "../parse";
+import * as SchemaModule from "../schema";
+import * as DataLast from "./_data-last";
+
+/** Changes the host of a URL that has one. A path, `mailto:` or an empty host has nothing to change. */
+const changeAuthority = (input: string, change: (host: string) => string): string => {
+  const parsed = Parse.parseURL(input);
+
+  return parsed.host.pipe(
+    Option.filter(String.isNonEmpty),
+    Option.match({
+      onNone: () => input,
+      onSome: (host) => Parse.stringifyParsedURL({ ...parsed, host: Option.some(change(host)) }),
+    })
+  );
+};
+
+const changeHost = (input: string, host: string): string => {
+  const parsed = Parse.parseURL(input);
+
+  return host === "" || Option.isNone(parsed.host)
+    ? input
+    : Parse.stringifyParsedURL({
+        ...parsed,
+        host: Option.some(Percent.encodeHostDelimiters(host)),
+      });
+};
+
+export function withHost<const NewHost extends string>(
+  host: NewHost
+): <const Input extends string>(input: Input) => WithHostResult<Input, NewHost>;
+export function withHost<const Input extends string, const NewHost extends string>(
+  input: Input,
+  host: NewHost
+): WithHostResult<Input, NewHost>;
+export function withHost(input: string, host: string): string;
+/**
+ * Replaces the host and port of a URL that has a host. Everything else stays.
+ *
+ * A character that would end the host early is encoded, so the new host cannot add a path.
+ *
+ * @example
+ *
+ * ```js
+ * withHost("http://user:pw@example.com:8080/x", "new.com"); // "http://user:pw@new.com/x"
+ * withHost("/only/path", "new.com"); // "/only/path"
+ * ```
+ *
+ * @group host
+ */
+export function withHost(
+  ...parameters: DataLast.DataLastArguments<string>
+): string | ((input: string) => string) {
+  return DataLast.applyDataLast(parameters, changeHost);
+}
 
 export function withoutHost<const S extends string>(input: S): Refine<S, WithoutHost<S>>;
 export function withoutHost(input: string): string;
 /**
- * Removes the host from the URL while preserving everything else.
+ * Keeps the path, query and fragment only.
  *
  * @example
+ *
  * ```js
- * withoutHost("http://example.com/foo?q=123#bar")
- * // Returns "/foo?q=123#bar"
+ * withoutHost("http://example.com/foo?q=123#bar"); // "/foo?q=123#bar"
  * ```
  *
- * @group utils
+ * @group host
  */
 export function withoutHost(input: string): string {
-  if (
-    !hasProtocol(input, { acceptRelative: true }) &&
-    input.length > 0 &&
-    (input.startsWith("/") || input.startsWith("?") || input.startsWith("#"))
-  ) {
-    return input.startsWith("/") ? input : `/${input}`;
-  }
-  const parsed = parseURL(input);
-  return (parsed.pathname || "/") + parsed.search + parsed.hash;
+  const { hash, pathname, search } = Parse.parseURL(input);
+
+  return Parse.stringifyParsedURL({
+    hash,
+    pathname: Split.asRelativePath(pathname || "/"),
+    search,
+  });
 }
 
-function hasNoAuthoritySlot(input: string): boolean {
-  return (
-    !hasProtocol(input, { acceptRelative: true }) &&
-    input.length > 0 &&
-    (input.startsWith("/") || input.startsWith("?") || input.startsWith("#"))
-  );
-}
+/** The last `:` starts the port, unless another `:` is before it, as in an IPv6 address. */
+const stripPort = (host: string): string => host.replace(/(?<=[^:]):\d*$/u, "");
 
-function validatePort(port: string | number): string {
-  const n = typeof port === "number" ? port : Number(port);
-  if (!Number.isInteger(n) || n < 1 || n > 65_535) {
-    throw new TypeError(
-      `withPort: expected integer in [1, 65535], got ${JSON.stringify(port)}. ` +
-        `Use withoutPort() to strip the port.`,
-    );
-  }
-  return String(n);
-}
+/** Digits only: `Number` would also accept `1e2`, `0x50` and `" 80 "`. */
+const Digits = Schema.String.check(Schema.isPattern(/^\d+$/u));
 
-export function withHost<const Input extends string, const NewHost extends string>(
-  input: Input,
-  host: NewHost,
-): WithHostResult<Input, NewHost>;
-export function withHost(input: string, host: string): string;
-/**
- * Sets or replaces the host authority slot, preserving `auth`, port, path,
- * search, and hash. Relative inputs (no scheme, no leading `//`) are
- * returned unchanged — `withHost` is a *replace* operator, not a
- * promote-to-absolute* operator.
- *
- * @example
- * ```js
- * withHost("http://example.com/foo?x=1#h", "other.com")
- * // Returns "http://other.com/foo?x=1#h"
- *
- * withHost("http://user:pw@example.com:8080/x", "new.com")
- * // Returns "http://user:pw@new.com:8080/x"    (auth + port preserved)
- *
- * withHost("/only/path", "example.com")
- * // Returns "/only/path"                       (no-op on relative input)
- * ```
- *
- * @param input - The URL string.
- * @param host - The new host value to set.
- * @returns The URL string with the host replaced.
- * @group utils
- */
-export function withHost(input: string, host: string): string {
-  if (hasNoAuthoritySlot(input)) {
-    return input;
-  }
-  const parsed = parseURL(input);
-  parsed.host = host;
-  return stringifyParsedURL(parsed);
-}
+/** A port as `withPort` takes it: a number, or a string of digits. */
+const PortInput = Schema.Union([
+  SchemaModule.Port,
+  Digits.pipe(Schema.decodeTo(Schema.FiniteFromString), Schema.decodeTo(SchemaModule.Port)),
+]);
 
+const decodePort = Schema.decodeResult(PortInput);
+
+const changePort = (
+  input: string,
+  port: string | number
+): Result.Result<string, Errors.InvalidPort> =>
+  Result.mapBoth(decodePort(port), {
+    onFailure: () => new Errors.InvalidPort({ port }),
+    onSuccess: (valid) => changeAuthority(input, (host) => `${stripPort(host)}:${valid}`),
+  });
+
+export function withPort<const Port extends string | number>(
+  port: Port
+): <const Input extends string>(input: Input) => WithPortResult<Input, Port>;
 export function withPort<const Input extends string, const Port extends string | number>(
   input: Input,
-  port: Port,
+  port: Port
 ): WithPortResult<Input, Port>;
-export function withPort(input: string, port: string | number): string;
 /**
- * Sets or replaces the port slot. Accepts `string | number` for ergonomics.
- * Passing `0`, an empty string, or a value outside the 1..65535 range throws
- * `TypeError` — use `withoutPort` to strip.
+ * Adds or replaces the port of a URL that has a host. A port that is not an integer from 1 to 65535
+ * fails with `InvalidPort`.
  *
  * @example
+ *
  * ```js
- * withPort("http://example.com/x", 8080)   // "http://example.com:8080/x"
- * withPort("http://example.com:80/x", 443) // "http://example.com:443/x"
- * withPort("/only/path", 8080)             // "/only/path"  (no-op)
+ * withPort("http://example.com/x", 8080); // Result.succeed("http://example.com:8080/x")
+ * withPort("http://example.com/x", 0); // Result.fail(new InvalidPort({ port: 0 }))
  * ```
  *
- * @param input - The URL string.
- * @param port - The port number or string (1–65535).
- * @returns The URL string with the port set.
- * @group utils
+ * @group host
  */
-export function withPort(input: string, port: string | number): string {
-  const portString = validatePort(port);
-  if (hasNoAuthoritySlot(input)) {
-    return input;
-  }
-  const parsed = parseURL(input);
-  const host = parsed.host ?? "";
-  if (host === "") {
-    return input;
-  }
-  const hostname = host.replace(/:\d+$/u, "").replace(/^(?<bracket>\[[^\]]*\]).*$/u, "$<bracket>");
-  parsed.host = `${hostname}:${portString}`;
-  return stringifyParsedURL(parsed);
+export function withPort(
+  ...parameters: DataLast.DataLastArguments<string | number>
+):
+  | Result.Result<string, Errors.InvalidPort>
+  | ((input: string) => Result.Result<string, Errors.InvalidPort>) {
+  return DataLast.applyDataLast(parameters, changePort);
 }
 
 export function withoutPort<const Input extends string>(input: Input): WithoutPortResult<Input>;
 export function withoutPort(input: string): string;
 /**
- * Strips the port from an absolute URL's authority, leaving everything else
- * untouched. No-op on relative inputs or URLs without a port.
+ * Removes the port.
  *
  * @example
+ *
  * ```js
- * withoutPort("http://example.com:8080/x") // "http://example.com/x"
- * withoutPort("http://example.com/x")      // "http://example.com/x"
- * withoutPort("/relative/path")            // "/relative/path"
+ * withoutPort("http://example.com:8080/x"); // "http://example.com/x"
  * ```
  *
- * @param input - The URL string.
- * @returns The URL string with the port removed.
- * @group utils
+ * @group host
  */
 export function withoutPort(input: string): string {
-  if (hasNoAuthoritySlot(input)) {
-    return input;
-  }
-  const parsed = parseURL(input);
-  const { host } = parsed;
-  if (host === undefined || host === "") {
-    return input;
-  }
-  parsed.host = host.replace(/(?<keep>\]|[^:](?::\d+)?):\d+$/u, (_m, p1: string) => p1);
-  return stringifyParsedURL(parsed);
+  return changeAuthority(input, stripPort);
 }
 
 export function withoutAuth<const Input extends string>(input: Input): WithoutAuthResult<Input>;
 export function withoutAuth(input: string): string;
 /**
- * Strips the userinfo (`user:pass@`) prefix from an absolute URL's
- * authority. No-op on relative inputs or URLs without userinfo.
+ * Removes the username and password.
  *
  * @example
+ *
  * ```js
- * withoutAuth("http://user:pw@example.com/x") // "http://example.com/x"
- * withoutAuth("http://user@example.com/x")    // "http://example.com/x"
- * withoutAuth("http://example.com/x")         // "http://example.com/x"
- * withoutAuth("/relative/path")               // "/relative/path"
+ * withoutAuth("http://user:pw@example.com/x"); // "http://example.com/x"
  * ```
  *
- * @param input - The URL string.
- * @returns The URL string with userinfo stripped.
- * @group utils
+ * @group host
  */
 export function withoutAuth(input: string): string {
-  if (hasNoAuthoritySlot(input)) {
-    return input;
-  }
-  const parsed = parseURL(input);
-  parsed.auth = "";
-  return stringifyParsedURL(parsed);
+  const parsed = Parse.parseURL(input);
+
+  return Option.isNone(parsed.host)
+    ? input
+    : Parse.stringifyParsedURL({ ...parsed, auth: Option.none() });
 }

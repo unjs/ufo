@@ -1,94 +1,48 @@
-# Contributing to better-ufo
+# Contributing
 
-Thanks for considering a contribution! `better-ufo` is a small,
-zero-runtime-dependency URL utility library — a security-hardened,
-WHATWG-conformant fork of
-[`unjs/ufo`](https://github.com/unjs/ufo). This document is the
-short version — enough to make a correct PR.
+Bug fixes and small features are welcome. For a bigger change, open an issue first.
 
-## Dev setup
+## Set up
 
-```bash
-pnpm install     # install devDependencies
-vp run dev       # vitest watch mode
-vp run test      # full test pipeline (check:no-deps + check + tests + typecheck)
-vp run build     # pack ESM lib -> dist/
-vp run test:coverage   # coverage report
+You need [Vite+](https://viteplus.dev), which provides `vp` and installs the right Node.js and pnpm.
+
+```sh
+vp install         # also patches the type checker and linter with the Effect rules
+vp run dev         # tests in watch mode
+vp run fix         # write docs/api.md, fix lint, format
+vp run test        # the full gate: format, lint, types, knip, tests, coverage
+vp run build       # write dist/, and check it with attw and publint
 ```
 
-**Requirements:** Node 22+, pnpm 11+ (version pinned in
-`package.json#packageManager`).
+The commit hook runs the full gate, and so does CI on Node.js 22, 24 and 26.
 
-## Test structure
+## Rules
 
-- `tests/*.test.ts` — runtime behaviour tests (Vitest).
-- `tests/types.test-d.ts` — type-level tests, run by Vitest's
-  `--typecheck` mode.
-- `tests/fixture/urltestdata.json` — vendored WHATWG WPT fixture,
-  used by the parity ratchet.
+- A constant type must equal the value at runtime. When it cannot, make the type wide. [ADR 0001](./docs/adr/0001-effect-first-v4.md) has the reasons.
+- A bug fix comes with a test that fails without it.
+- A new or changed public function has a JSDoc comment with `@example` and `@group`. `docs/api.md` is generated from it, so do not edit the functions there.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org), such as `fix(parse): keep the port of an IPv6 host`.
 
-Add cases for every bug fix. If you're changing a function's public
-signature, add or update the matching type test.
+## Tests
 
-## Build and README
+| Files | Check |
+| --- | --- |
+| `tests/*.test.ts` | behaviour |
+| `tests/properties.test.ts` | rules that hold for every input, with the platform's `URL` as the reference |
+| `tests/types-runtime.test.ts` | that an inferred constant is the value at runtime |
+| `tests/*.test-d.ts` | types |
+| `tests/wpt-urltestdata.test.ts` | the first `CASE_COUNT` web URLs of the WHATWG test suite |
 
-- `pnpm build` runs `vp pack` (tsdown) and produces `dist/` (ESM only:
-  `index.js` + `index.d.ts`). It does not touch `README.md`.
-- `pnpm build:docs` runs `automd`, which regenerates the API section
-  in `README.md` from the built types. Automd also runs automatically
-  on `pnpm prepack` (publish) and on PRs via
-  `.github/workflows/autofix.yml`.
-- Do not hand-edit the automd-managed section of `README.md`; edit
-  the source doc comments instead.
+`EXPECTED_FAILURES` in the last one lists the cases where `parseURL` keeps what a browser rewrites. When a fix makes one pass, remove it from the list. Never add one to make a test pass.
 
-## Package sanity
+## Release
 
-```bash
-pnpm build && pnpm test:package   # attw + publint
-```
+1. Run `vp run release`. It runs the gate, writes the changelog, and pushes a commit and a tag.
+2. The `publish` workflow builds the package and stages it on npm.
+3. Check the staged version, then approve it with 2FA: `npm stage approve <id>`.
 
-## Commit style
+These settings live outside the repository, and the approval step protects nothing without them:
 
-Conventional commits. Examples from `git log`:
-
-- `fix(parse): normalize IPv6 host brackets`
-- `feat(utils): add withoutQuery`
-- `chore(deps): bump vitest to ^4.1.9`
-
-## Zero runtime dependencies
-
-`better-ufo` has **zero runtime dependencies** — this is a hard
-invariant enforced by `scripts/check-no-runtime-deps.ts` and the
-`pnpm test` pipeline. Do not add entries to `"dependencies"` in
-`package.json`. Dev-only tooling belongs in `"devDependencies"`.
-
-## WPT URL parity ratchet
-
-`tests/wpt-urltestdata.test.ts` runs a subset of the WHATWG
-`urltestdata.json` fixture against `parseURL` and asserts
-host/pathname/search/hash parity with the browser output.
-
-- **Fixture location**: `tests/fixture/urltestdata.json`
-  (upstream `web-platform-tests`).
-- **Slice tested**: first `INITIAL_LIMIT` (currently 100)
-  special-scheme cases where `c.failure` is falsy. Non-special
-  schemes and failure cases are not tested yet.
-- **Known-divergent cases** are listed in the `EXPECTED_FAILURES`
-  `Set<string>` at the top of the file and run via `it.fails`
-  (asserts that the case still diverges).
-- **When you fix a WHATWG-parity bug**: run
-  `pnpm vitest run tests/wpt-urltestdata.test.ts`. If an `it.fails`
-  entry now passes, the runner errors with `Expect test to fail`.
-  Remove that entry from `EXPECTED_FAILURES` in the same commit as
-  the fix. The ratchet only ever goes down.
-- **Never add an entry to `EXPECTED_FAILURES` to make a red test go
-  green.** New divergences either mean the fix regressed WHATWG
-  parity (revert) or the fixture case genuinely does not apply to
-  `better-ufo`'s WHATWG-adjacent stance (needs discussion, not
-  silent skip).
-
-## Upstream references
-
-Historical PR and issue references in comments
-(`unjs/ufo#237`, etc.) intentionally point to the upstream repo.
-Only rewrite those when the referenced work has migrated or closed.
+- npm: the trusted publisher allows `npm stage publish` only, not `npm publish`. The package requires 2FA and disallows tokens.
+- GitHub environment `npm`: only `v*` tags can deploy, and a reviewer approves.
+- GitHub rulesets: only maintainers can create `v*` tags, and `main` requires `runtime (22)`, `runtime (24)` and `runtime (26)`.

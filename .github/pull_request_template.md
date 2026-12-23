@@ -22,8 +22,8 @@ https://github.com/silverfish2525/better-ufo/security/advisories/new
 ## Checklist
 
 - [ ] Tests added or updated for every changed behaviour
-- [ ] Type tests updated in `tests/types.test-d.ts` if the public API changed
-- [ ] `pnpm test` passes locally
+- [ ] Type tests updated if a public type changed
+- [ ] `vp run test` passes
 - [ ] Commit message follows conventional commits
 
 ## Related

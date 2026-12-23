@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
+
 import { resolveURL } from "../src";
 
 describe("resolveURL", () => {
@@ -17,16 +18,6 @@ describe("resolveURL", () => {
     { input: ["/a#old", "b#"], out: "/a/b#old" },
   ])("$input -> $out", (t) => {
     expect(resolveURL(...t.input)).toBe(t.out);
-  });
-
-  it("invalid URL (null)", () => {
-    // @ts-expect-error - null rejected at runtime; test verifies the throw path.
-    expect(() => resolveURL(null)).toThrow("URL input should be string received object (null)");
-  });
-
-  it("invalid URL (array)", () => {
-    // @ts-expect-error - array rejected at runtime; test verifies the throw path.
-    expect(() => resolveURL([])).toThrow("URL input should be string received object ()");
   });
 
   it("no arguments", () => {

@@ -3,6 +3,3 @@ contact_links:
   - name: Security vulnerability
     url: https://github.com/silverfish2525/better-ufo/security/advisories/new
     about: Report a security issue privately via GitHub Security Advisories. Do NOT open a public issue.
-  - name: Question or discussion
-    url: https://github.com/silverfish2525/better-ufo/discussions
-    about: Ask questions or discuss ideas.

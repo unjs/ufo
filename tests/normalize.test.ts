@@ -1,46 +1,66 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
+import { Option } from "effect";
+
 import { normalizeURL, parseURL, withoutTrailingSlash } from "../src";
 
 describe("normalizeURL", () => {
-  const tests: Record<string, string> = {
-    "": "",
-    "\0http://google.com": "http://google.com",
-    ".": ".",
-    ".#hash": ".#hash",
-    "./": "./",
-    "./?foo=123#hash": "./?foo=123#hash",
-    "./foo": "./foo",
-    ".?foo=123": ".?foo=123",
-    "/%": "/%25",
-    "/%c": "/%25c",
-    "/bar": "/bar",
-    "/http:/": "/http:/",
-    "/test%2Bfile.txt": "/test%2Bfile.txt",
-    "/test?query=123#hash": "/test?query=123#hash",
-    "/test?query=123,123#hash, test": "/test?query=123%2C123#hash,%20test",
-    bar: "bar",
-    "http://[2001:db8:85a3:8d3:1319:8a2e:370:7348]/":
-      "http://[2001:db8:85a3:8d3:1319:8a2e:370:7348]/",
-    "http://example.com/foo\\bar": "http://example.com/foo/bar",
-    "http://foo.com": "http://foo.com",
-    "http://foo.com/bar": "http://foo.com/bar",
-    "http://foo.com/test?query=123#hash": "http://foo.com/test?query=123#hash",
-    "http://localhost/?email=some%2Bv1%40email.com":
-      "http://localhost/?email=some%2Bv1%40email.com",
-    "http://localhost/?email=some+v1@email.com": "http://localhost/?email=some+v1%40email.com",
-    "http://localhost/?redirect=http:%2F%2Fgoogle.com?q=test":
-      "http://localhost/?redirect=http%3A%2F%2Fgoogle.com%3Fq%3Dtest",
-    "http://localhost/abc/deg%2F%2Ftest?email=some+v1@email.com":
-      "http://localhost/abc/deg%2F%2Ftest?email=some+v1%40email.com",
-    "http://localhost/abc/deg%2f%3f%26?email=some+v1@email.com&foo=bar":
-      "http://localhost/abc/deg%2F%3F%26?email=some+v1%40email.com&foo=bar",
-    "http://localhost:3000": "http://localhost:3000",
-    "http://my_email%40gmail.com:password@www.my_site.com":
-      "http://my_email%40gmail.com:password@www.my_site.com",
-    "http://test.com/%C3%B6?foo=تست": "http://test.com/%C3%B6?foo=%D8%AA%D8%B3%D8%AA",
-    "proto://path/to": "proto://path/to",
-    "test?query=123#hash": "test?query=123#hash",
-  };
+  const tests = [
+    { input: "", out: "" },
+    { input: "\u0000http://google.com", out: "http://google.com" },
+    { input: ".", out: "." },
+    { input: ".#hash", out: ".#hash" },
+    { input: "./", out: "./" },
+    { input: "./?foo=123#hash", out: "./?foo=123#hash" },
+    { input: "./foo", out: "./foo" },
+    { input: ".?foo=123", out: ".?foo=123" },
+    { input: "/%", out: "/%25" },
+    { input: "/%c", out: "/%25c" },
+    { input: "/bar", out: "/bar" },
+    { input: "/http:/", out: "/http:/" },
+    { input: "/test%2Bfile.txt", out: "/test%2Bfile.txt" },
+    { input: "/test?query=123#hash", out: "/test?query=123#hash" },
+    { input: "/test?query=123,123#hash, test", out: "/test?query=123%2C123#hash,%20test" },
+    { input: "bar", out: "bar" },
+    {
+      input: "http://[2001:db8:85a3:8d3:1319:8a2e:370:7348]/",
+      out: "http://[2001:db8:85a3:8d3:1319:8a2e:370:7348]/",
+    },
+    { input: "http://example.com/foo\\bar", out: "http://example.com/foo/bar" },
+    { input: "http://foo.com", out: "http://foo.com" },
+    { input: "http://foo.com/bar", out: "http://foo.com/bar" },
+    { input: "http://foo.com/test?query=123#hash", out: "http://foo.com/test?query=123#hash" },
+    {
+      input: "http://localhost/?email=some%2Bv1%40email.com",
+      out: "http://localhost/?email=some%2Bv1%40email.com",
+    },
+    {
+      input: "http://localhost/?email=some+v1@email.com",
+      out: "http://localhost/?email=some+v1%40email.com",
+    },
+    {
+      input: "http://localhost/?redirect=http:%2F%2Fgoogle.com?q=test",
+      out: "http://localhost/?redirect=http%3A%2F%2Fgoogle.com%3Fq%3Dtest",
+    },
+    {
+      input: "http://localhost/abc/deg%2F%2Ftest?email=some+v1@email.com",
+      out: "http://localhost/abc/deg%2F%2Ftest?email=some+v1%40email.com",
+    },
+    {
+      input: "http://localhost/abc/deg%2f%3f%26?email=some+v1@email.com&foo=bar",
+      out: "http://localhost/abc/deg%2F%3F%26?email=some+v1%40email.com&foo=bar",
+    },
+    { input: "http://localhost:3000", out: "http://localhost:3000" },
+    {
+      input: "http://my_email%40gmail.com:password@www.my_site.com",
+      out: "http://my_email%40gmail.com:password@www.my_site.com",
+    },
+    {
+      input: "http://test.com/%C3%B6?foo=تست",
+      out: "http://test.com/%C3%B6?foo=%D8%AA%D8%B3%D8%AA",
+    },
+    { input: "proto://path/to", out: "proto://path/to" },
+    { input: "test?query=123#hash", out: "test?query=123#hash" },
+  ];
 
   const validURLS = [
     "http://foo.com/blah_blah",
@@ -81,30 +101,32 @@ describe("normalizeURL", () => {
     "http://223.255.255.254",
   ];
 
-  it.each(Object.entries(tests))("%s", (input, expected) => {
-    expect(normalizeURL(input)).toBe(expected);
+  it.each(tests)("$input", (t) => {
+    expect(normalizeURL(t.input)).toBe(t.out);
   });
 
   it.each(validURLS)("%s", (input) => {
     expect(withoutTrailingSlash(normalizeURL(input))).toBe(
-      withoutTrailingSlash(new URL(input).href),
+      withoutTrailingSlash(new URL(input).href)
     );
   });
 });
 
-describe("sEC-20: normalizeURL host round-trip (no authority leak)", () => {
+describe("normalizeURL host round-trip (no authority leak)", () => {
   // Percent-encoded structural characters in the host slot must not decode into
   // Raw `/?#@` during normalization — otherwise the browser reparses the
   // Authority at those chars and the host allowlist desyncs.
   const cases = [
-    ["http://a%2Fb.com/", "a%2Fb.com"],
-    ["http://user@a%2Fb.com/", "a%2Fb.com"],
-    ["http://a%3Fb.com/", "a%3Fb.com"],
-    ["http://a%23b.com/", "a%23b.com"],
-    ["http://a%40b.com/", "a%40b.com"],
-  ] as const;
-  it.each(cases)("%s host round-trips as %s", (input, expectedHost) => {
-    const norm = normalizeURL(input);
-    expect(parseURL(norm).host).toBe(expectedHost);
+    { input: "http://a%2Fb.com/", expectedHost: "a%2Fb.com" },
+    { input: "http://user@a%2Fb.com/", expectedHost: "a%2Fb.com" },
+    { input: "http://a%3Fb.com/", expectedHost: "a%3Fb.com" },
+    { input: "http://a%23b.com/", expectedHost: "a%23b.com" },
+    { input: "http://a%40b.com/", expectedHost: "a%40b.com" },
+  ];
+
+  it.each(cases)("$input host round-trips as $expectedHost", (t) => {
+    const norm = normalizeURL(t.input);
+
+    expect(parseURL(norm).host).toStrictEqual(Option.some(t.expectedHost));
   });
 });

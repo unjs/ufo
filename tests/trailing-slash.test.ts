@@ -1,19 +1,32 @@
-import { describe, expect, it } from "vite-plus/test";
-import { withTrailingSlash, withoutTrailingSlash } from "../src";
+import { describe, expect, it } from "@effect/vitest";
+
+import { hasTrailingSlash, withTrailingSlash, withoutTrailingSlash } from "../src";
+
+describe("hasTrailingSlash", () => {
+  it.each([
+    ["/foo/", false, true],
+    ["/foo", false, false],
+    ["/foo?next=/", false, true],
+    ["/foo?next=/", true, false],
+    ["/foo/?a=1", true, true],
+  ] as const)("%s with %s: %s", (input, respectQueryAndFragment, out) => {
+    expect(hasTrailingSlash(input, respectQueryAndFragment)).toBe(out);
+  });
+});
 
 describe("withTrailingSlash, queryParams: false", () => {
-  const tests: Record<string, string> = {
-    "": "/",
-    bar: "bar/",
-    "bar#abc": "bar#abc/",
-    "bar/": "bar/",
-    "foo/?123": "foo/?123/",
-    "foo/?123#abc": "foo/?123#abc/",
-    "foo?123": "foo?123/",
-  };
+  const tests = [
+    { input: "", out: "/" },
+    { input: "bar", out: "bar/" },
+    { input: "bar#abc", out: "bar#abc/" },
+    { input: "bar/", out: "bar/" },
+    { input: "foo/?123", out: "foo/?123/" },
+    { input: "foo/?123#abc", out: "foo/?123#abc/" },
+    { input: "foo?123", out: "foo?123/" },
+  ];
 
-  it.each(Object.entries(tests))("%s", (input, expected) => {
-    expect(withTrailingSlash(input)).toBe(expected);
+  it.each(tests)("$input", (t) => {
+    expect(withTrailingSlash(t.input)).toBe(t.out);
   });
 
   it("falsy value", () => {
@@ -22,20 +35,22 @@ describe("withTrailingSlash, queryParams: false", () => {
 });
 
 describe("withTrailingSlash, queryParams: true", () => {
-  const tests: Record<string, string> = {
-    "": "/",
-    "#": "#",
-    "#abc": "#abc",
-    "/#abc": "/#abc",
-    bar: "bar/",
-    "bar/": "bar/",
-    "foo/?123": "foo/?123",
-    "foo?123": "foo/?123",
-    "foo?123#abc": "foo/?123#abc",
-  };
+  const tests = [
+    { input: "", out: "/" },
+    { input: "#", out: "#" },
+    { input: "#abc", out: "#abc" },
+    { input: "/#abc", out: "/#abc" },
+    { input: "bar", out: "bar/" },
+    { input: "bar/", out: "bar/" },
+    { input: "foo/?123", out: "foo/?123" },
+    { input: "foo?123", out: "foo/?123" },
+    { input: "foo?123#abc", out: "foo/?123#abc" },
+    { input: "foo?next=/", out: "foo/?next=/" },
+    { input: "foo#a/?b", out: "foo/#a/?b" },
+  ];
 
-  it.each(Object.entries(tests))("%s", (input, expected) => {
-    expect(withTrailingSlash(input, true)).toBe(expected);
+  it.each(tests)("$input", (t) => {
+    expect(withTrailingSlash(t.input, true)).toBe(t.out);
   });
 
   it("falsy value", () => {
@@ -44,21 +59,21 @@ describe("withTrailingSlash, queryParams: true", () => {
 });
 
 describe("withoutTrailingSlash, queryParams: false", () => {
-  const tests: Record<string, string> = {
-    "": "/",
-    "/": "/",
-    bar: "bar",
-    "bar#abc": "bar#abc",
-    "bar/#abc": "bar/#abc",
-    "foo/?123": "foo/?123",
-    "foo/?123#abc": "foo/?123#abc",
-    "foo/?k=/": "foo/?k=",
-    "foo/?k=v": "foo/?k=v",
-    "foo?123": "foo?123",
-  };
+  const tests = [
+    { input: "", out: "/" },
+    { input: "/", out: "/" },
+    { input: "bar", out: "bar" },
+    { input: "bar#abc", out: "bar#abc" },
+    { input: "bar/#abc", out: "bar/#abc" },
+    { input: "foo/?123", out: "foo/?123" },
+    { input: "foo/?123#abc", out: "foo/?123#abc" },
+    { input: "foo/?k=/", out: "foo/?k=" },
+    { input: "foo/?k=v", out: "foo/?k=v" },
+    { input: "foo?123", out: "foo?123" },
+  ];
 
-  it.each(Object.entries(tests))("%s", (input, expected) => {
-    expect(withoutTrailingSlash(input)).toBe(expected);
+  it.each(tests)("$input", (t) => {
+    expect(withoutTrailingSlash(t.input)).toBe(t.out);
   });
 
   it("falsy value", () => {
@@ -67,26 +82,27 @@ describe("withoutTrailingSlash, queryParams: false", () => {
 });
 
 describe("withoutTrailingSlash, queryParams: true", () => {
-  const tests: Record<string, string> = {
-    "": "/",
-    "/": "/",
-    "/#abc": "/#abc",
-    "/a/#abc": "/a#abc",
-    bar: "bar",
-    "bar#abc": "bar#abc",
-    "bar/": "bar",
-    "bar/#abc": "bar#abc",
-    "foo/?123": "foo?123",
-    "foo/?123#abc": "foo?123#abc",
-    "foo/?k=/": "foo?k=/",
-    "foo/?k=/&x=y#abc": "foo?k=/&x=y#abc",
-    "foo/?k=123": "foo?k=123",
-    "foo?123": "foo?123",
-    "foo?k=/": "foo?k=/",
-  };
+  const tests = [
+    { input: "", out: "/" },
+    { input: "/", out: "/" },
+    { input: "/#abc", out: "/#abc" },
+    { input: "/a/#abc", out: "/a#abc" },
+    { input: "bar", out: "bar" },
+    { input: "bar#abc", out: "bar#abc" },
+    { input: "bar/", out: "bar" },
+    { input: "bar/#abc", out: "bar#abc" },
+    { input: "foo/?123", out: "foo?123" },
+    { input: "foo/?123#abc", out: "foo?123#abc" },
+    { input: "foo/?k=/", out: "foo?k=/" },
+    { input: "foo/?k=/&x=y#abc", out: "foo?k=/&x=y#abc" },
+    { input: "foo/?k=123", out: "foo?k=123" },
+    { input: "foo?123", out: "foo?123" },
+    { input: "foo?k=/", out: "foo?k=/" },
+    { input: "foo#/", out: "foo#/" },
+  ];
 
-  it.each(Object.entries(tests))("%s", (input, expected) => {
-    expect(withoutTrailingSlash(input, true)).toBe(expected);
+  it.each(tests)("$input", (t) => {
+    expect(withoutTrailingSlash(t.input, true)).toBe(t.out);
   });
 
   it("falsy value", () => {

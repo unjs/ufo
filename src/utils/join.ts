@@ -1,12 +1,15 @@
-import type { JoinRelativeURLResult, JoinURLResult } from "../_types";
-import type { JoinURLOptions } from "./protocol";
-import { normalizeProtocolRelative } from "./_modify";
-import { isNonEmptyURL } from "./predicates";
-import { hasProtocol } from "./protocol";
-import { withTrailingSlash } from "./slash";
+import { Array, Predicate, String } from "effect";
 
-const JOIN_LEADING_SLASH_RE = /^\.?\//u;
-const JOIN_SEGMENT_SPLIT_RE = /\/(?!\/)/u;
+import * as Split from "../_split";
+import type { JoinRelativeURLResult, JoinURLResult } from "../_types";
+import * as Modify from "./_modify";
+import * as Predicates from "./predicates";
+import type { JoinURLOptions } from "./protocol";
+import * as Protocol from "./protocol";
+import * as Slash from "./slash";
+
+const appendSegment = (url: string, segment: string): string =>
+  url === "" ? segment : Slash.withTrailingSlash(url) + segment.replace(/^\.?\//u, "");
 
 export function joinURL<const Base extends string, const Rest extends readonly string[]>(
   base: Base,
@@ -14,31 +17,53 @@ export function joinURL<const Base extends string, const Rest extends readonly s
 ): JoinURLResult<Base, Rest>;
 export function joinURL(base: string, ...input: string[]): string;
 export function joinURL(base: string, ...input: [...string[], JoinURLOptions]): string;
+/**
+ * Joins text with exactly one slash between the parts. It joins text only: use `resolveURL` when the
+ * base has a query, and `joinRelativeURL` to follow `..`.
+ *
+ * A result such as `//evil.com` would be a host, so its leading slashes are collapsed when the base
+ * has none. Pass `{ allowProtocolRelative: true }` as the last argument if you mean the host.
+ *
+ * @example
+ *
+ * ```js
+ * joinURL("https://a.com/", "/b", "./c"); // "https://a.com/b/c"
+ * joinURL("/", "//evil.com"); // "/evil.com"
+ * ```
+ *
+ * @group paths
+ */
 export function joinURL(base: string, ...input: (string | JoinURLOptions)[]): string {
-  let opts: JoinURLOptions | undefined = undefined;
-  const last = input.at(-1);
-  // oxlint-disable-next-line typescript/no-unnecessary-condition -- defensive null check, matches upstream unjs/ufo
-  if (last !== null && typeof last === "object" && !Array.isArray(last)) {
-    opts = last;
-    input = input.slice(0, -1);
-  }
-
   const segments = input
-    .filter((v): v is string => typeof v === "string")
-    .filter((url) => isNonEmptyURL(url));
-  let url = base || "";
+    .filter(Predicate.isString)
+    .filter((part) => Predicates.isNonEmptyURL(part));
 
-  for (const segment of segments) {
-    if (url) {
-      const seg = segment.replace(JOIN_LEADING_SLASH_RE, "");
-      url = withTrailingSlash(url) + seg;
-    } else {
-      url = segment;
-    }
-  }
+  const options = input.find((part): part is JoinURLOptions => !Predicate.isString(part));
 
-  return normalizeProtocolRelative(url, base, opts);
+  return Modify.normalizeProtocolRelative(
+    Array.reduce(segments, base, appendSegment),
+    base,
+    options
+  );
 }
+
+const withoutLeadingSlashes = (part: string): string => part.replace(/^\/+/u, "");
+
+/** Only a single slash separates, so `proxy/https://a.com` keeps its `//`. */
+const splitSegments = (part: string): readonly string[] =>
+  part.split(/\/(?!\/)/u).filter((segment) => segment !== "" && segment !== ".");
+
+/** The part of the first URL that `..` can never remove: its scheme and host, or its first `/`. */
+const splitRoot = (first: string) => {
+  const text = Split.stripNoise(first);
+  const { authority, rest } = Split.splitUrl(text);
+
+  return {
+    path: withoutLeadingSlashes(rest),
+    root: text.slice(0, text.length - rest.length),
+    separator: authority !== undefined || rest.startsWith("/") ? "/" : "",
+  };
+};
 
 export function joinRelativeURL<const Base extends string, const Rest extends readonly string[]>(
   base: Base,
@@ -46,65 +71,42 @@ export function joinRelativeURL<const Base extends string, const Rest extends re
 ): JoinRelativeURLResult<Base, Rest>;
 export function joinRelativeURL(...parts: string[]): string;
 /**
- * Joins multiple URL segments into a single URL and also handles relative paths with `./` and `../`.
+ * Joins paths and follows `./` and `../`. An absolute base keeps its host and its first `/`,
+ * however many `..` follow.
  *
  * @example
  *
  * ```js
  * joinRelativeURL("/a", "../b", "./c"); // "/b/c"
+ * joinRelativeURL("https://a.com/x", "../../../b"); // "https://a.com/b"
  * ```
  *
- * @group utils
+ * @group paths
  */
-// oxlint-disable-next-line eslint/complexity -- URL segment-joining algorithm inherently branches on protocol/relative/.. cases
 export function joinRelativeURL(...parts: string[]): string {
-  const input = parts.filter(Boolean);
-
+  const [first = "", ...others] = parts.filter(String.isNonEmpty);
+  const { path, root, separator } = splitRoot(first);
+  const canClimb = root + separator === "";
   const segments: string[] = [];
+  let climbs = "";
 
-  let segmentsDepth = 0;
-
-  for (const i of input) {
-    if (!i || i === "/") {
-      continue;
-    }
-    for (const [sindex, s] of i.split(JOIN_SEGMENT_SPLIT_RE).entries()) {
-      if (!s || s === ".") {
-        continue;
-      }
-      if (s === "..") {
-        if (segments.length === 1 && hasProtocol(segments[0] ?? "")) {
-          continue;
-        }
-        segments.pop();
-        segmentsDepth -= 1;
-        continue;
-      }
-
-      if (sindex === 1 && segments.at(-1)?.endsWith(":/") === true) {
-        segments[segments.length - 1] += `/${s}`;
-        continue;
-      }
-      segments.push(s);
-      segmentsDepth += 1;
+  for (const segment of [path, ...others.map(withoutLeadingSlashes)].flatMap(splitSegments)) {
+    if (!/^\.\.\/*$/u.test(segment)) {
+      segments.push(segment);
+    } else if (segments.pop() === undefined && canClimb) {
+      climbs += "../";
     }
   }
 
-  let url = segments.join("/");
+  const joined = climbs + segments.join("/");
+  const lostDot = first.startsWith("./") && climbs === "" && !joined.startsWith("./");
+  const relative = lostDot ? `./${joined}` : joined;
+  const url = relative === "" && root !== "" ? root : root + separator + relative;
+  const endsWithSlash = (others.at(-1) ?? first).endsWith("/");
 
-  if (segmentsDepth >= 0) {
-    if (input[0]?.startsWith("/") === true && !url.startsWith("/")) {
-      url = `/${url}`;
-    } else if (input[0]?.startsWith("./") === true && !url.startsWith("./")) {
-      url = `./${url}`;
-    }
-  } else {
-    url = "../".repeat(-1 * segmentsDepth) + url;
-  }
+  const written = endsWithSlash && url !== "" ? Slash.withTrailingSlash(url) : url;
 
-  if (input.at(-1)?.endsWith("/") === true && !url.endsWith("/")) {
-    url += "/";
-  }
-
-  return url;
+  return Protocol.hasProtocol(first, { acceptRelative: true })
+    ? written
+    : Split.asRelativePath(written);
 }

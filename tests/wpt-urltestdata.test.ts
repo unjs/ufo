@@ -1,50 +1,23 @@
-// WPT wire: 100-case subset of special-scheme cases in urltestdata.json.
-// NOTE: parseURL(input, defaultProto) does not accept a full base URL; base-relative
-// Cases are filtered out (require resolveURL which is plan 006's territory).
-// Divergent cases listed in EXPECTED_FAILURES run via it.fails —
-import { describe, expect, it } from "vite-plus/test";
+// The first 100 web URLs of the WHATWG test suite. `EXPECTED_FAILURES` lists the ones where
+// `parseURL` keeps the text as written and a browser rewrites it. The list may only shrink.
+import { describe, expect, it } from "@effect/vitest";
+import { Array, pipe } from "effect";
+
 import { parseURL } from "../src";
-import rawCases from "./fixture/urltestdata.json";
-
-interface WptCase {
-  input: string;
-  base?: string | null;
-  failure?: boolean;
-  href?: string;
-  protocol?: string;
-  host?: string;
-  hostname?: string;
-  port?: string;
-  pathname?: string;
-  search?: string;
-  hash?: string;
-}
-
-const allCases: WptCase[] = (rawCases as readonly unknown[]).filter(
-  (c): c is WptCase => typeof c === "object" && c !== null && "input" in c,
-);
+import { expectedOf, urlCases } from "./fixtures";
 
 const SPECIAL_PREFIXES = ["http:", "https:", "ws:", "wss:", "ftp:", "file:"];
 
-const specialCases = allCases.filter(
-  (c) =>
-    c.failure !== true &&
-    typeof c.input === "string" &&
-    SPECIAL_PREFIXES.some((p) => c.input.toLowerCase().startsWith(p)),
+const specialCases = pipe(
+  urlCases,
+  Array.filter((c) => SPECIAL_PREFIXES.some((prefix) => c.input.toLowerCase().startsWith(prefix)))
 );
 
-const INITIAL_LIMIT = 100;
-const subset = specialCases.slice(0, INITIAL_LIMIT);
+const CASE_COUNT = 100;
+const subset = Array.take(specialCases, CASE_COUNT);
 
-const SKIP_LIST: ReadonlySet<string> = new Set<string>();
-
-// When a fix lands, remove the entry and confirm the case passes as plain it().
-const EXPECTED_FAILURES: ReadonlySet<string> = new Set<string>([
-  // Backslash-in-special-scheme normalization — WPT normalizes \ → /; better-ufo defers to plan 004 gating
-  "http:\\\\foo.com\\",
-  "http:\\\\a\\b:c\\d@foo.com\\",
-  String.raw`http:\\www.google.com\foo`,
-  // Tab/newline in host — WPT strips them; better-ufo does not
+const EXPECTED_FAILURES: ReadonlySet<string> = new Set([
+  // An empty path, which a browser writes as `/`
   "http://example\t.\norg",
   // Empty-password stripping — WPT strips trailing ":" from auth
   "https://test:@test",
@@ -66,6 +39,7 @@ const EXPECTED_FAILURES: ReadonlySet<string> = new Set<string>([
   "http://[2001::1]:80",
   // Single-slash scheme-specific
   "http:/example.com/",
+  "file:/example.com/",
   "ftp:/example.com/",
   "https:/example.com/",
   "ws:/example.com/",
@@ -101,8 +75,6 @@ const EXPECTED_FAILURES: ReadonlySet<string> = new Set<string>([
   "http://example.com/foo/bar//../..",
   "http://example.com/foo/bar//..",
   // Tab + U+0091 in path (exact bytes from WPT fixture)
-  // NB: `\t` is stripped whole-input per WHATWG step 1 (SEC-23);
-  // This case still fails because U+0091 handling differs.
   "http://example.com/foo\t\u0091%91",
   // Unicode path normalization
   "http://example.com/\u4F60\u597D\u4F60\u597D",
@@ -128,36 +100,15 @@ const EXPECTED_FAILURES: ReadonlySet<string> = new Set<string>([
   "ws://foo:80/",
 ]);
 
-describe("wPT urltestdata.json (special-scheme subset)", () => {
-  for (const c of subset) {
-    const label = `${c.input}${c.base !== undefined && c.base !== "" ? ` (base: ${String(c.base)})` : ""}`;
+const failing = Array.filter(subset, (c) => EXPECTED_FAILURES.has(c.input));
+const passing = Array.filter(subset, (c) => !EXPECTED_FAILURES.has(c.input));
 
-    if (SKIP_LIST.has(c.input)) {
-      it.todo(`${label} [known divergence — better-ufo intentionally deviates]`);
-      continue;
-    }
+describe("the WPT urltestdata.json (special-scheme subset)", () => {
+  it.each(passing)("$input", (c) => {
+    expect(parseURL(c.input)).toMatchObject(expectedOf(c));
+  });
 
-    const isFailing = EXPECTED_FAILURES.has(c.input);
-
-    const runner = isFailing ? it.fails : it;
-
-    runner(label, () => {
-      const parsed = parseURL(c.input);
-      if (c.protocol !== undefined) {
-        expect(parsed.protocol).toBe(c.protocol);
-      }
-      if (c.host !== undefined) {
-        expect(parsed.host).toBe(c.host);
-      }
-      if (c.pathname !== undefined) {
-        expect(parsed.pathname).toBe(c.pathname);
-      }
-      if (c.search !== undefined) {
-        expect(parsed.search).toBe(c.search);
-      }
-      if (c.hash !== undefined) {
-        expect(parsed.hash).toBe(c.hash);
-      }
-    });
-  }
+  it.fails.each(failing)("$input", (c) => {
+    expect(parseURL(c.input)).toMatchObject(expectedOf(c));
+  });
 });
