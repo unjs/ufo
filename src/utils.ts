@@ -1,4 +1,4 @@
-import { parseURL, stringifyParsedURL } from "./parse";
+import { parsePath, parseURL, stringifyParsedURL } from "./parse";
 import { QueryObject, parseQuery, stringifyQuery, ParsedQuery } from "./query";
 import {
   decode,
@@ -261,15 +261,20 @@ export function withLeadingSlash(input = ""): string {
  *
  * cleanDoubleSlashes("http://example.com/analyze//http://localhost:3000//");
  * // Returns "http://example.com/analyze/http://localhost:3000/"
+ *
+ * cleanDoubleSlashes("/redirect?next=//example.com/path");
+ * // Returns "/redirect?next=//example.com/path" (query and fragment are preserved)
  * ```
  *
  * @group utils
  */
 export function cleanDoubleSlashes(input = ""): string {
-  return input
+  const { pathname, search, hash } = parsePath(input);
+  const cleanPathname = pathname
     .split("://")
     .map((string_) => string_.replace(/\/{2,}/g, "/"))
     .join("://");
+  return cleanPathname + search + hash;
 }
 
 /**
