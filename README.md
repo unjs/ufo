@@ -225,6 +225,9 @@ cleanDoubleSlashes("//foo//bar//"); // "/foo/bar/"
 
 cleanDoubleSlashes("http://example.com/analyze//http://localhost:3000//");
 // Returns "http://example.com/analyze/http://localhost:3000/"
+
+cleanDoubleSlashes("/redirect?next=//example.com/path");
+// Returns "/redirect?next=//example.com/path" (query and fragment are preserved)
 ```
 
 ### `filterQuery(input, predicate)`
