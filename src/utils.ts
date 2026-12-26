@@ -706,8 +706,19 @@ interface CompareURLOptions {
  */
 export function isEqual(a: string, b: string, options: CompareURLOptions = {}) {
   if (!options.trailingSlash) {
-    a = withTrailingSlash(a);
-    b = withTrailingSlash(b);
+    const normalize = (input: string) => {
+      const normalized = withoutTrailingSlash(input, true);
+      // withoutTrailingSlash inserts "/" for an empty pathname
+      // (e.g. "?next=/" -> "/?next=/"); preserve its absence
+      // when the leading slash is compared strictly.
+      return options.leadingSlash &&
+        (input.startsWith("?") || input.startsWith("#")) &&
+        normalized.startsWith("/" + input[0])
+        ? normalized.slice(1)
+        : normalized;
+    };
+    a = normalize(a);
+    b = normalize(b);
   }
   if (!options.leadingSlash) {
     a = withLeadingSlash(a);
