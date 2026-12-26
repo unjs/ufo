@@ -276,6 +276,14 @@ describe("isEqual", () => {
       input: ["/products?page=1", "/products/?page=1", { trailingSlash: true }],
       out: false,
     },
+    { input: ["?next=/", "/?next=/", { leadingSlash: true }], out: false },
+    { input: ["#/cart/", "/#/cart/", { leadingSlash: true }], out: false },
+    {
+      input: ["?next=/cart", "/?next=/cart", { leadingSlash: true }],
+      out: false,
+    },
+    { input: ["#cart", "/#cart", { leadingSlash: true }], out: false },
+    { input: ["?next=/", "/?next=/"], out: true },
   ];
 
   for (const t of tests) {
