@@ -311,9 +311,21 @@ describe("parseURL without an authority", () => {
   });
 
   test("a scheme without an authority does not grow a double slash", () => {
-    expect(stringifyParsedURL({ protocol: "mailto:", pathname: "a@b.c" })).toBe(
-      "mailto:a@b.c",
+    expect(stringifyParsedURL(parseURL("mailto:a@b.c"))).toBe("mailto:a@b.c");
+    expect(stringifyParsedURL(parseURL("file://"))).toBe("file://");
+    expect(stringifyParsedURL(parseURL("file:///C:/home/user"))).toBe(
+      "file:///C:/home/user",
     );
+  });
+
+  test("keeps a payload that spans lines and splits its query and hash", () => {
+    const multiline = "mailto:a@b.c?body=first\nsecond";
+    expect(stringifyParsedURL(parseURL(multiline))).toBe(multiline);
+
+    const parsed = parseURL("mailto:a@b.c?subject=old#frag");
+    expect(parsed.pathname).toBe("a@b.c");
+    expect(parsed.search).toBe("?subject=old");
+    expect(parsed.hash).toBe("#frag");
   });
 
   test("hierarchical URLs keep their double slash", () => {
