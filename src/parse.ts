@@ -65,6 +65,23 @@ export function parseURL(input = "", defaultProto?: string): ParsedURL {
     };
   }
 
+  // A scheme that is not followed by "//" has no host and no path rules of
+  // its own: everything after the colon is the pathname ("mailto:a@b.c",
+  // "urn:isbn:123"). The branch above covers the schemes ufo handles by hand.
+  const _noAuthorityMatch = input.match(/^[\s\0]*([\w+.-]{2,}:)(?!\/\/)(.*)/);
+  if (_noAuthorityMatch) {
+    const [, _proto, _pathname = ""] = _noAuthorityMatch;
+    return {
+      protocol: _proto.toLowerCase(),
+      pathname: _pathname,
+      href: _proto + _pathname,
+      auth: "",
+      host: "",
+      search: "",
+      hash: "",
+    };
+  }
+
   if (!hasProtocol(input, { acceptRelative: true })) {
     return defaultProto ? parseURL(defaultProto + input) : parsePath(input);
   }
@@ -187,10 +204,15 @@ export function stringifyParsedURL(parsed: Partial<ParsedURL>): string {
   const hash = parsed.hash || "";
   const auth = parsed.auth ? parsed.auth + "@" : "";
   const host = parsed.host || "";
-  const proto =
-    parsed.protocol || parsed[protocolRelative]
-      ? (parsed.protocol || "") + "//"
-      : "";
+  // Only hierarchical URLs carry an authority. A scheme without one
+  // ("mailto:a@b.c", "urn:isbn:123") must not grow a "//" it never had.
+  const hasAuthority = Boolean(host || auth || pathname.startsWith("/"));
+  let proto = "";
+  if (parsed.protocol) {
+    proto = parsed.protocol + (hasAuthority ? "//" : "");
+  } else if (parsed[protocolRelative]) {
+    proto = "//";
+  }
   return proto + auth + host + pathname + search + hash;
 }
 
