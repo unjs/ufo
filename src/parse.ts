@@ -2,6 +2,7 @@ import { decode } from "./encoding";
 import { hasProtocol } from "./utils";
 
 const protocolRelative = Symbol.for("ufo:protocolRelative");
+const noAuthority = Symbol.for("ufo:noAuthority");
 
 export interface ParsedURL {
   protocol?: string;
@@ -12,6 +13,7 @@ export interface ParsedURL {
   hash: string;
   search: string;
   [protocolRelative]?: boolean;
+  [noAuthority]?: boolean;
 }
 
 export type ParsedPath = Pick<ParsedURL, "pathname" | "hash" | "search">;
@@ -62,6 +64,28 @@ export function parseURL(input = "", defaultProto?: string): ParsedURL {
       host: "",
       search: "",
       hash: "",
+      [noAuthority]: true,
+    };
+  }
+
+  // A scheme that is not followed by "//" has no host and no path rules of
+  // its own: everything after the colon is the pathname ("mailto:a@b.c",
+  // "urn:isbn:123"). The branch above covers the schemes ufo handles by hand.
+  const _noAuthorityMatch = input.match(
+    /^[\s\0]*([\w+.-]{2,}:)(?!\/\/)([\s\S]*)/,
+  );
+  if (_noAuthorityMatch) {
+    const [, _proto, _rest = ""] = _noAuthorityMatch;
+    const { pathname, search, hash } = parsePath(_rest);
+    return {
+      protocol: _proto.toLowerCase(),
+      pathname,
+      search,
+      hash,
+      href: _proto + _rest,
+      auth: "",
+      host: "",
+      [noAuthority]: true,
     };
   }
 
@@ -187,11 +211,24 @@ export function stringifyParsedURL(parsed: Partial<ParsedURL>): string {
   const hash = parsed.hash || "";
   const auth = parsed.auth ? parsed.auth + "@" : "";
   const host = parsed.host || "";
-  const proto =
-    parsed.protocol || parsed[protocolRelative]
-      ? (parsed.protocol || "") + "//"
+  // A scheme without an authority ("mailto:a@b.c", "urn:isbn:123") must not
+  // grow a "//" it never had, while file: and the rest stay hierarchical even
+  // when the host is empty.
+  let proto = "";
+  if (parsed.protocol) {
+    proto = parsed.protocol + (parsed[noAuthority] ? "" : "//");
+  } else if (parsed[protocolRelative]) {
+    proto = "//";
+  }
+  // parseURL drops the slash before a Windows drive letter in a file: URL,
+  // so put it back when stringifying one.
+  const driveSlash =
+    !parsed[noAuthority] &&
+    parsed.protocol === "file:" &&
+    /^[A-Za-z]:/.test(pathname)
+      ? "/"
       : "";
-  return proto + auth + host + pathname + search + hash;
+  return proto + auth + host + driveSlash + pathname + search + hash;
 }
 
 const FILENAME_STRICT_REGEX = /\/([^/]+\.[^/]+)$/;

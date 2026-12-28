@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseURL, parseHost, parseFilename } from "../src";
+import { parseURL, parseHost, parseFilename, stringifyParsedURL } from "../src";
 
 describe("parseURL", () => {
   const tests = [
@@ -293,4 +293,55 @@ describe("parseFilename", () => {
       ).toStrictEqual(t.out);
     });
   }
+});
+
+describe("parseURL without an authority", () => {
+  test.each([
+    "mailto:support@example.com",
+    "tel:+1234567890",
+    "urn:isbn:0451450523",
+    "magnet:?xt=urn:btih:abcdef",
+    "data:text/plain,hello",
+    "blob:https://example.com/1",
+  ])("%s keeps its scheme and payload", (input) => {
+    const parsed = parseURL(input);
+    expect(parsed.protocol).toBe(input.slice(0, input.indexOf(":") + 1));
+    expect(parsed.host).toBe("");
+    expect(stringifyParsedURL(parsed)).toBe(input);
+  });
+
+  test("a scheme without an authority does not grow a double slash", () => {
+    expect(stringifyParsedURL(parseURL("mailto:a@b.c"))).toBe("mailto:a@b.c");
+    expect(stringifyParsedURL(parseURL("file://"))).toBe("file://");
+    expect(stringifyParsedURL(parseURL("file:///C:/home/user"))).toBe(
+      "file:///C:/home/user",
+    );
+    expect(stringifyParsedURL(parseURL("file:C:/x"))).toBe("file:C:/x");
+  });
+
+  test("keeps a payload that spans lines and splits its query and hash", () => {
+    const multiline = "mailto:a@b.c?body=first\nsecond";
+    expect(stringifyParsedURL(parseURL(multiline))).toBe(multiline);
+
+    const parsed = parseURL("mailto:a@b.c?subject=old#frag");
+    expect(parsed.pathname).toBe("a@b.c");
+    expect(parsed.search).toBe("?subject=old");
+    expect(parsed.hash).toBe("#frag");
+  });
+
+  test("hierarchical URLs keep their double slash", () => {
+    expect(
+      stringifyParsedURL({
+        protocol: "https:",
+        host: "example.com",
+        pathname: "/x",
+      }),
+    ).toBe("https://example.com/x");
+    expect(
+      stringifyParsedURL({ protocol: "file:", pathname: "/tmp/x.txt" }),
+    ).toBe("file:///tmp/x.txt");
+    expect(stringifyParsedURL(parseURL("//example.com/pr"))).toBe(
+      "//example.com/pr",
+    );
+  });
 });
