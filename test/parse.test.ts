@@ -316,6 +316,7 @@ describe("parseURL without an authority", () => {
     expect(stringifyParsedURL(parseURL("file:///C:/home/user"))).toBe(
       "file:///C:/home/user",
     );
+    expect(stringifyParsedURL(parseURL("file:C:/x"))).toBe("file:C:/x");
   });
 
   test("keeps a payload that spans lines and splits its query and hash", () => {

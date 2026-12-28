@@ -223,7 +223,11 @@ export function stringifyParsedURL(parsed: Partial<ParsedURL>): string {
   // parseURL drops the slash before a Windows drive letter in a file: URL,
   // so put it back when stringifying one.
   const driveSlash =
-    parsed.protocol === "file:" && /^[A-Za-z]:/.test(pathname) ? "/" : "";
+    !parsed[noAuthority] &&
+    parsed.protocol === "file:" &&
+    /^[A-Za-z]:/.test(pathname)
+      ? "/"
+      : "";
   return proto + auth + host + driveSlash + pathname + search + hash;
 }
 
