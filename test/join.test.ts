@@ -54,6 +54,12 @@ describe("joinRelativeURL", () => {
       input: ["https://google.com/", "../foo"],
       out: "https://google.com/foo",
     },
+    { input: ["//cdn.example/", "../foo"], out: "//cdn.example/foo" },
+    {
+      input: ["//cdn.example:8443/a/b", "../../../../assets/"],
+      out: "//cdn.example:8443/assets/",
+    },
+    { input: ["//cdn.example/a/../../foo"], out: "//cdn.example/foo" },
   ];
 
   for (const t of relativeTests) {
