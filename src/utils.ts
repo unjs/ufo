@@ -472,15 +472,23 @@ export function joinRelativeURL(..._input: string[]): string {
         continue;
       }
       if (s === "..") {
-        if (segments.length === 1 && hasProtocol(segments[0])) {
+        if (
+          segments.length === 1 &&
+          hasProtocol(segments[0], { acceptRelative: true })
+        ) {
           continue;
         }
         segments.pop();
         segmentsDepth--;
         continue;
       }
-      // eslint-disable-next-line unicorn/prefer-at
-      if (sindex === 1 && segments[segments.length - 1]?.endsWith(":/")) {
+      // Keep both scheme and protocol-relative authorities in a single segment.
+      if (
+        sindex === 1 &&
+        ((segments.length === 1 && segments[0] === "/") ||
+          // eslint-disable-next-line unicorn/prefer-at
+          segments[segments.length - 1]?.endsWith(":/"))
+      ) {
         segments[segments.length - 1] += "/" + s;
         continue;
       }
