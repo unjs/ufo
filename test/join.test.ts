@@ -32,6 +32,15 @@ describe("joinURL", () => {
       expect(joinURL(...(t.input as any[]))).toBe(t.out);
     });
   }
+
+  test("collapses repeated leading slashes in segments", () => {
+    expect(joinURL("/", ".//evil.com")).toBe("/evil.com");
+    expect(joinURL("/a", "//b")).toBe("/a/b");
+    expect(joinURL("/a", "///b")).toBe("/a/b");
+    expect(joinURL("https://example.com/", "//b")).toBe(
+      "https://example.com/b",
+    );
+  });
 });
 
 describe("joinRelativeURL", () => {
