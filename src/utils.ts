@@ -328,9 +328,9 @@ export function withoutBase(input: string, base: string) {
   if (nextChar && nextChar !== "/" && nextChar !== "?") {
     return input;
   }
-  // Collapse leading slashes to prevent protocol-relative URL injection
-  // e.g. withoutBase("/legacy//evil.com", "/legacy") must not return "//evil.com"
-  const trimmed = input.slice(_base.length).replace(/^\/+/, "");
+  // Collapse leading slashes, backslashes, and ASCII tab/newline separators to prevent protocol-relative URL injection
+  // e.g. withoutBase("/legacy//evil.com", "/legacy") or withoutBase("/legacy/\\evil.com", "/legacy")
+  const trimmed = input.slice(_base.length).replace(/^[/\\\t\r\n]+/, "");
   return "/" + trimmed;
 }
 

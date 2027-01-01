@@ -67,6 +67,13 @@ describe("withoutBase", () => {
     { base: "/legacy/", input: "/legacy//evil.com", out: "/evil.com" },
     { base: "/legacy", input: "/legacy///evil.com", out: "/evil.com" },
     { base: "/legacy", input: "/legacy//", out: "/" },
+    { base: "/legacy", input: "/legacy/\\evil.com", out: "/evil.com" },
+    { base: "/legacy/", input: "/legacy/\\evil.com", out: "/evil.com" },
+    { base: "/legacy", input: "/legacy/\t/evil.com", out: "/evil.com" },
+    { base: "/legacy", input: "/legacy/\r\n/evil.com", out: "/evil.com" },
+    { base: "/legacy", input: "/legacy/\\/\\evil.com", out: "/evil.com" },
+    { base: "/legacy", input: "/legacy/\\", out: "/" },
+    { base: "/legacy", input: "/legacy/\t", out: "/" },
   ];
 
   for (const t of tests) {
